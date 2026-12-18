@@ -2,6 +2,20 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
   isDesktop: true,
-  saveFile: (payload) => ipcRenderer.invoke('file:save', payload),
-  openFile: (payload) => ipcRenderer.invoke('file:open', payload)
+  // window chrome
+  winMinimize: () => ipcRenderer.invoke('win:minimize'),
+  winToggleMax: () => ipcRenderer.invoke('win:toggleMaximize'),
+  winClose: () => ipcRenderer.invoke('win:close'),
+  winState: () => ipcRenderer.invoke('win:state'),
+  onWinState: (cb) => { ipcRenderer.on('win:state', (ev, st) => { try { cb(st); } catch (e) { /* ignore */ } }); },
+  // custom file browser
+  fsPlaces: () => ipcRenderer.invoke('fs:places'),
+  fsList: (dir) => ipcRenderer.invoke('fs:list', dir),
+  fsRead: (payload) => ipcRenderer.invoke('fs:read', payload),
+  fsWrite: (payload) => ipcRenderer.invoke('fs:write', payload),
+  fsExists: (p) => ipcRenderer.invoke('fs:exists', p),
+  // in-app git versions
+  gitInfo: () => ipcRenderer.invoke('git:info'),
+  gitCheckpoint: (payload) => ipcRenderer.invoke('git:checkpoint', payload),
+  gitRestore: (payload) => ipcRenderer.invoke('git:restore', payload)
 });
