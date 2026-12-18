@@ -1,0 +1,13 @@
+{
+  "name": "ideas-infinite-canvas",
+  "productName": "Ideas",
+  "version": "1.0.0",
+  "description": "Local-first infinite canvas for ideas: drawing, text, sticky notes, connectors, search.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.1"
+  }
+}
