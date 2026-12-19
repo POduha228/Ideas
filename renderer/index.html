@@ -10,95 +10,113 @@
 <body>
   <canvas id="board"></canvas>
 
-  <!-- ===================== TOP BAR ===================== -->
+  <!-- ===================== TOP BAR / TITLE BAR ===================== -->
   <header id="topbar">
     <div class="tb-left">
-      <div class="logo" aria-hidden="true">
-        <svg viewBox="0 0 30 30" width="30" height="30">
-          <rect x="0" y="0" width="30" height="30" rx="9" fill="var(--accent)"></rect>
-          <path d="M8 23 C12 9 18 23 22 10" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"></path>
-        </svg>
-      </div>
-      <div class="crumbs">
-        <span class="crumb-root" id="crumbTitle">Ideas</span>
-        <span class="crumb-sep">/</span>
-        <button class="crumb-board" id="boardMenuBtn" title="Board menu — rename, export, import">
-          <span id="boardName">Launch</span>
-          <svg viewBox="0 0 12 8" width="12" height="8"><path d="M1 1.5 L6 6.5 L11 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-        </button>
-      </div>
+      <button class="brand-btn" id="boardMenuBtn" data-tip="Board menu" data-desc="Rename, import, export, versions" data-tip-pos="bottom">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 30 30" width="28" height="28">
+            <rect x="0" y="0" width="30" height="30" rx="9" fill="var(--accent)"></rect>
+            <path d="M8 23 C12 9 18 23 22 10" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <span class="brand-name">Ideas</span>
+        <svg class="brand-chev" viewBox="0 0 12 8" width="10" height="7"><path d="M1 1.5 L6 6.5 L11 1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </button>
+      <div class="tabstrip" id="tabStrip" role="tablist" aria-label="Open boards"></div>
+      <button class="tab-add" id="tabAddBtn" data-tip="New board" data-keys="Ctrl T" data-tip-pos="bottom" aria-label="New board">
+        <svg viewBox="0 0 14 14" width="14" height="14"><path d="M7 2.2 V11.8 M2.2 7 H11.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+      </button>
     </div>
 
-    <div class="tb-search" id="searchBox">
+    <div class="tb-search" id="searchBox" data-tip="Search canvas" data-desc="Headings, text and notes — highlighted on the board" data-keys="Ctrl K" data-tip-pos="bottom">
       <svg class="mag" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
         <circle cx="8.4" cy="8.4" r="5.2" fill="none" stroke="currentColor" stroke-width="1.9"></circle>
         <line x1="12.4" y1="12.4" x2="17" y2="17" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></line>
       </svg>
       <input id="searchInput" type="text" placeholder="Search canvas..." autocomplete="off" spellcheck="false" aria-label="Search canvas">
-      <button id="searchClear" class="s-clear" title="Clear query" tabindex="-1">
+      <button id="searchClear" class="s-clear" data-tip="Clear search" data-keys="Esc" data-tip-pos="bottom" tabindex="-1">
         <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 2 L10 10 M10 2 L2 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></svg>
       </button>
       <span class="s-kbd" id="searchHint">Ctrl K</span>
     </div>
 
     <div class="tb-right">
-      <div class="demo-group" id="avatars" title="Demo only — these accounts are placeholders, not real collaborators">
-        <div class="avatars">
-          <span class="av" style="--c:#5B7CFA">A</span>
-          <span class="av" style="--c:#E8703A">B</span>
-          <span class="av" style="--c:#2FBF71">C</span>
+      <div class="tb-actions">
+        <div class="demo-group" id="avatars" data-tip="Collaborators" data-desc="Demo only — A, B and C are placeholders" data-tip-pos="bottom">
+          <div class="avatars">
+            <span class="av" style="--c:#5B7CFA">A</span>
+            <span class="av" style="--c:#E8703A">B</span>
+            <span class="av" style="--c:#2FBF71">C</span>
+          </div>
+          <span class="demo-tag">DEMO</span>
         </div>
-        <span class="demo-tag">DEMO</span>
+
+        <button id="themeToggle" class="theme-toggle" data-tip="Toggle theme" data-desc="Switch between light and dark" data-tip-pos="bottom" aria-label="Toggle light or dark theme">
+          <span class="tt-bg tt-sun-bg">
+            <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="3.1" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="10" y1="2.2" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="17.8"/><line x1="2.2" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="17.8" y2="10"/><line x1="4.5" y1="4.5" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="15.5" y2="15.5"/><line x1="15.5" y1="4.5" x2="14.2" y2="5.8"/><line x1="5.8" y1="14.2" x2="4.5" y2="15.5"/></g></svg>
+          </span>
+          <span class="tt-bg tt-moon-bg">
+            <svg viewBox="0 0 20 20" width="18" height="18"><path d="M12.4 2.4a8 8 0 1 0 5.4 13.1 6.5 6.5 0 0 1-5.4-13.1z" fill="currentColor"/></svg>
+          </span>
+          <span class="tt-knob">
+            <svg class="ic-sun" viewBox="0 0 20 20" width="17" height="17"><circle cx="10" cy="10" r="3.1" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="10" y1="2.2" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="17.8"/><line x1="2.2" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="17.8" y2="10"/><line x1="4.5" y1="4.5" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="15.5" y2="15.5"/><line x1="15.5" y1="4.5" x2="14.2" y2="5.8"/><line x1="5.8" y1="14.2" x2="4.5" y2="15.5"/></g></svg>
+            <svg class="ic-moon" viewBox="0 0 20 20" width="17" height="17"><path d="M12.4 2.4a8 8 0 1 0 5.4 13.1 6.5 6.5 0 0 1-5.4-13.1z" fill="currentColor"/></svg>
+          </span>
+        </button>
+
+        <button id="shareBtn" class="share-btn" data-tip="Share board" data-desc="Demo only — collaboration is not connected" data-tip-pos="bottom">
+          <span>Share</span>
+          <span class="demo-tag on-accent">DEMO</span>
+        </button>
       </div>
 
-      <button id="themeToggle" class="theme-toggle" title="Toggle light / dark theme" aria-label="Toggle light or dark theme">
-        <span class="tt-bg tt-sun-bg">
-          <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="3.1" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="10" y1="2.2" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="17.8"/><line x1="2.2" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="17.8" y2="10"/><line x1="4.5" y1="4.5" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="15.5" y2="15.5"/><line x1="15.5" y1="4.5" x2="14.2" y2="5.8"/><line x1="5.8" y1="14.2" x2="4.5" y2="15.5"/></g></svg>
-        </span>
-        <span class="tt-bg tt-moon-bg">
-          <svg viewBox="0 0 20 20" width="18" height="18"><path d="M12.4 2.4a8 8 0 1 0 5.4 13.1 6.5 6.5 0 0 1-5.4-13.1z" fill="currentColor"/></svg>
-        </span>
-        <span class="tt-knob">
-          <svg class="ic-sun" viewBox="0 0 20 20" width="17" height="17"><circle cx="10" cy="10" r="3.1" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="10" y1="2.2" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="17.8"/><line x1="2.2" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="17.8" y2="10"/><line x1="4.5" y1="4.5" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="15.5" y2="15.5"/><line x1="15.5" y1="4.5" x2="14.2" y2="5.8"/><line x1="5.8" y1="14.2" x2="4.5" y2="15.5"/></g></svg>
-          <svg class="ic-moon" viewBox="0 0 20 20" width="17" height="17"><path d="M12.4 2.4a8 8 0 1 0 5.4 13.1 6.5 6.5 0 0 1-5.4-13.1z" fill="currentColor"/></svg>
-        </span>
-      </button>
-
-      <button id="shareBtn" class="share-btn" title="Demo only — sharing and collaboration are not implemented">
-        <span>Share</span>
-        <span class="demo-tag on-accent">DEMO</span>
-      </button>
+      <div class="win-controls" id="winControls" aria-label="Window controls">
+        <button id="winMin" class="win-btn" data-tip="Minimize" data-tip-pos="bottom" aria-label="Minimize window">
+          <svg viewBox="0 0 12 12" width="12" height="12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></line></svg>
+        </button>
+        <button id="winMax" class="win-btn" data-tip="Maximize" data-tip-pos="bottom" aria-label="Maximize window">
+          <svg class="ic-max" viewBox="0 0 12 12" width="12" height="12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"></rect></svg>
+          <svg class="ic-restore" viewBox="0 0 12 12" width="12" height="12"><rect x="1.6" y="3.4" width="6.6" height="6.6" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.25"></rect><path d="M4 3.2 V2.4 A1 1 0 0 1 5 1.4 H9.6 A1 1 0 0 1 10.6 2.4 V7 A1 1 0 0 1 9.6 8 H8.8" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"></path></svg>
+        </button>
+        <button id="winClose" class="win-btn close" data-tip="Close window" data-tip-pos="bottom" aria-label="Close window">
+          <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.4 2.4 L9.6 9.6 M9.6 2.4 L2.4 9.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path></svg>
+        </button>
+      </div>
     </div>
   </header>
 
   <!-- ===================== LEFT RAIL ===================== -->
   <aside id="rail" class="panel" aria-label="Tools">
-    <button class="tool active" data-tool="select" title="Select (V) — drag to move, handles to resize">
+    <button class="tool active" data-tool="select" data-tip="Select" data-desc="Pick, move and resize objects" data-keys="V" data-tip-pos="right">
       <svg viewBox="0 0 28 28" width="28" height="28"><polygon points="7,3 7,24 13,19 17,27 20,25 16,17 23,16" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></polygon></svg>
     </button>
-    <button class="tool" data-tool="pen" title="Pen (P) — hold still at the end of a stroke to straighten it">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="23" x2="23" y2="5"></line><line x1="23" y1="5" x2="25.4" y2="10.4"></line><line x1="23" y1="5" x2="17.6" y2="2.6"></line></g></svg>
+    <button class="tool" data-tool="pen" data-tip="Pen" data-desc="Draw freehand — hold still to straighten" data-keys="P" data-tip-pos="right">
+      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 22.8 L6.8 17.4 L17.6 6.6 A2.5 2.5 0 0 1 21.1 10.1 L10.3 20.9 Z"></path><path d="M15.4 8.8 L19.2 12.6"></path><path d="M6.8 17.4 L10.3 20.9"></path><path d="M5.2 22.8 L8 22.1"></path></g></svg>
     </button>
-    <button class="tool" data-tool="marker" title="Marker (M) — hold still to straighten">
-      <svg viewBox="0 0 28 28" width="28" height="28"><line x1="6" y1="22" x2="22" y2="6" stroke="currentColor" stroke-width="5" stroke-linecap="round"></line></svg>
+    <button class="tool" data-tool="marker" data-tip="Marker" data-desc="Draw bold strokes — hold still to straighten" data-keys="M" data-tip-pos="right">
+      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22 L10.2 17.8 L17.2 8.6 L20.6 11.2 L15.2 21.2 Z" stroke-width="1.9"></path><path d="M10.2 17.8 L20.6 11.2" stroke-width="3.4"></path></g></svg>
     </button>
-    <button class="tool" data-tool="highlighter" title="Highlighter (H) — hold still to straighten">
+    <button class="tool" data-tool="highlighter" data-tip="Highlighter" data-desc="Swipe a soft translucent highlight" data-keys="H" data-tip-pos="right">
       <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5,17 13,6 24,14 16,25"></polygon><line x1="10" y1="12" x2="19" y2="21"></line></g></svg>
     </button>
-    <button class="tool" data-tool="text" title="Text (T) — click anywhere to add text, click existing text to edit">
+    <button class="tool" data-tool="text" data-tip="Text" data-desc="Click the board to type, click text to edit" data-keys="T" data-tip-pos="right">
       <span class="glyph-t">T</span>
     </button>
-    <button class="tool" data-tool="note" title="Sticky note (N) — click to drop a note">
+    <button class="tool" data-tool="note" data-tip="Sticky note" data-desc="Click to drop a pastel note" data-keys="N" data-tip-pos="right">
       <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="20" height="20" rx="4"></rect><line x1="16" y1="24" x2="24" y2="16"></line><line x1="16" y1="24" x2="24" y2="24"></line></g></svg>
     </button>
-    <button class="tool" data-tool="shape" title="Shapes (R) — drag: rectangle, Shift: ellipse, Alt: arrow">
+    <button class="tool" data-tool="shape" data-tip="Shapes" data-desc="Drag for a rectangle · Shift ellipse · Alt arrow" data-keys="R" data-tip-pos="right">
       <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10.5" cy="11.5" rx="6.5" ry="6.5"></ellipse><rect x="13" y="14" width="12" height="12" rx="1.5"></rect></g></svg>
     </button>
-    <button class="tool" data-tool="image" title="Image (I) — insert an image file, or just drop one onto the board">
+    <button class="tool" data-tool="image" data-tip="Image" data-desc="Place an image from a file, drop or paste" data-keys="I" data-tip-pos="right">
       <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="22" height="18" rx="2"></rect><circle cx="17.5" cy="10" r="1.8" fill="currentColor" stroke="none"></circle><polyline points="5,20 12,13 17,18 20,15 23,19"></polyline></g></svg>
     </button>
+    <button class="tool" data-tool="eraser" data-tip="Eraser" data-desc="Click or drag across objects to remove them" data-keys="E" data-tip-pos="right">
+      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11.2 21.5 L4.8 15.1 A2 2 0 0 1 4.8 12.3 L12.1 5 A2 2 0 0 1 14.9 5 L21.5 11.6 A2 2 0 0 1 21.5 14.4 L14.4 21.5 Z"></path><path d="M9.4 7.7 L16.9 15.2"></path><path d="M11.2 21.5 H22.6"></path></g></svg>
+    </button>
   </aside>
-  <button class="handle" id="handleLeft" title="Collapse or expand tools">
+  <button class="handle" id="handleLeft" data-tip="Hide tools" data-keys="[" data-tip-pos="right">
     <svg viewBox="0 0 8 10" width="8" height="10"><polyline points="6,1 2,5 6,9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
   </button>
 
@@ -106,7 +124,7 @@
   <aside id="inspector" class="panel" aria-label="Layers and style">
     <div class="insp-head">
       <span>Layers</span>
-      <button id="addLayerBtn" class="mini-btn" title="Add a layer">+</button>
+      <button id="addLayerBtn" class="mini-btn" data-tip="Add layer" data-desc="Create a new empty layer" data-tip-pos="left">+</button>
     </div>
     <div id="layerList"></div>
     <div class="insp-div"></div>
@@ -116,48 +134,46 @@
     <div class="insp-lbl">Text color</div>
     <div class="swatch-row" id="textColorRow"></div>
     <div class="fmt-row" id="fmtRow">
-      <button data-fmt="bold" title="Bold">B</button>
-      <button data-fmt="italic" title="Italic" class="ital">I</button>
-      <button data-fmt="underline" title="Underline"><span class="u">U</span></button>
+      <button data-fmt="bold" data-tip="Bold" data-desc="Make selected text bold" data-tip-pos="left">B</button>
+      <button data-fmt="italic" data-tip="Italic" data-desc="Slant selected text" data-tip-pos="left" class="ital">I</button>
+      <button data-fmt="underline" data-tip="Underline" data-desc="Underline selected text" data-tip-pos="left"><span class="u">U</span></button>
     </div>
     <div class="insp-lbl">Font</div>
-    <select id="fontSelect" class="select" title="Font family">
-      <option value="'Segoe UI', sans-serif">Segoe UI</option>
-      <option value="Georgia, serif">Georgia</option>
-      <option value="Consolas, monospace">Consolas</option>
-      <option value="'Comic Sans MS', cursive">Comic Sans</option>
-    </select>
-    <div class="insp-lbl">Opacity</div>
-    <input type="range" id="opacityRange" class="range" min="10" max="100" step="5" value="100" title="Opacity">
-    <button class="handle insp-handle" id="handleRight" title="Collapse or expand layers">
-      <svg viewBox="0 0 8 10" width="8" height="10"><polyline points="2,1 6,5 2,9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+    <button id="fontSelect" class="select" data-tip="Font family" data-desc="Choose the typeface for text" data-tip-pos="left" aria-haspopup="listbox" aria-expanded="false">
+      <span id="fontLabel">Segoe UI</span>
+      <svg viewBox="0 0 12 8" width="11" height="7"><path d="M1 1.5 L6 6.5 L11 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
     </button>
+    <div class="insp-lbl">Opacity</div>
+    <input type="range" id="opacityRange" class="range" min="10" max="100" step="5" value="100" data-tip="Opacity" data-desc="Fade selected objects" data-tip-pos="left">
   </aside>
+  <button class="handle" id="handleRight" data-tip="Hide panels" data-keys="]" data-tip-pos="left">
+    <svg viewBox="0 0 8 10" width="8" height="10"><polyline points="2,1 6,5 2,9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
+  </button>
 
   <!-- ===================== BOTTOM PILL ===================== -->
   <div id="pill" aria-label="Colors, stroke, snap and zoom">
     <div class="pill-colors" id="pillColors"></div>
     <div class="pill-sep"></div>
     <div class="pill-widths" id="pillWidths">
-      <button data-w="0" title="Thin"><i style="width:6px;height:6px"></i></button>
-      <button data-w="1" title="Medium"><i style="width:10px;height:10px"></i></button>
-      <button data-w="2" title="Thick"><i style="width:14px;height:14px"></i></button>
+      <button data-w="0" data-tip="Thin" data-desc="Fine stroke width" data-tip-pos="top"><i style="width:6px;height:6px"></i></button>
+      <button data-w="1" data-tip="Medium" data-desc="Balanced stroke width" data-tip-pos="top"><i style="width:10px;height:10px"></i></button>
+      <button data-w="2" data-tip="Thick" data-desc="Bold stroke width" data-tip-pos="top"><i style="width:14px;height:14px"></i></button>
     </div>
     <div class="pill-sep"></div>
     <div class="pill-snap">
       <span>Snap</span>
-      <button id="snapToggle" class="toggle on" role="switch" aria-checked="true" title="Snap to grid (32 px)"><i></i></button>
+      <button id="snapToggle" class="toggle on" role="switch" aria-checked="true" data-tip="Snap to grid" data-desc="Align moves and shapes to a 32 px grid" data-tip-pos="top"><i></i></button>
     </div>
     <div class="pill-sep"></div>
     <div class="pill-zoom">
-      <button id="zoomOut" title="Zoom out (Ctrl −)">−</button>
-      <button id="zoomLabel" title="Reset zoom to 100% (Ctrl 0)">100%</button>
-      <button id="zoomIn" title="Zoom in (Ctrl +)">+</button>
+      <button id="zoomOut" data-tip="Zoom out" data-keys="Ctrl −" data-tip-pos="top">−</button>
+      <button id="zoomLabel" data-tip="Reset zoom to 100%" data-keys="Ctrl 0" data-tip-pos="top">100%</button>
+      <button id="zoomIn" data-tip="Zoom in" data-keys="Ctrl +" data-tip-pos="top">+</button>
     </div>
   </div>
 
   <!-- ===================== MINIMAP ===================== -->
-  <div id="minimap" class="panel" title="Minimap — click or drag to move around">
+  <div id="minimap" class="panel" data-tip="Minimap" data-desc="Click or drag to move around the board" data-tip-pos="top">
     <canvas id="minimapCanvas"></canvas>
   </div>
 
@@ -170,9 +186,10 @@
   <div id="contextMenu" class="menu hidden"></div>
   <div id="colorPopover" class="popover hidden"></div>
   <div id="hint" class="hint hidden"><span class="hint-ring"></span><span id="hintText">Hold to straighten</span></div>
+  <div id="tooltip" class="tooltip" role="tooltip" aria-hidden="true"></div>
+  <div id="modalLayer" class="modal-layer hidden" aria-hidden="true"></div>
   <div id="editorLayer"></div>
   <div id="toasts"></div>
-  <input type="file" id="imageFile" accept="image/*" hidden>
 
   <script src="js/util.js"></script>
   <script src="js/theme.js"></script>
@@ -182,6 +199,8 @@
   <script src="js/search.js"></script>
   <script src="js/tools.js"></script>
   <script src="js/chrome.js"></script>
+  <script src="js/tabs.js"></script>
+  <script src="js/tooltip.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
