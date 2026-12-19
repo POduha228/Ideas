@@ -10,8 +10,31 @@
   const FUI = "'Segoe UI', sans-serif";
   const images = new Map();
   let mapCanvas = null, mapCtx = null, mapDpr = 1;
+  // Hard world limits: the camera can never fly off into empty infinity and
+  // the zoom range stays inside what the renderer can draw cleanly.
+  const ZOOM_MIN = 0.05, ZOOM_MAX = 16;
+  const PAN_LIMIT = 24000;      // world units from origin the view centre may reach
+  const WORLD_LIMIT = 32000;    // world units an object may sit from origin
+  Render.ZOOM_MIN = ZOOM_MIN;
+  Render.ZOOM_MAX = ZOOM_MAX;
+  Render.PAN_LIMIT = PAN_LIMIT;
+  Render.WORLD_LIMIT = WORLD_LIMIT;
 
   Render.FONT_UI = FUI;
+
+  Render.clampCam = function (cam) {
+    if (!cam) { return cam; }
+    cam.zoom = isFinite(cam.zoom) && cam.zoom > 0 ? U.clamp(cam.zoom, ZOOM_MIN, ZOOM_MAX) : 1;
+    cam.x = isFinite(cam.x) ? U.clamp(cam.x, -PAN_LIMIT, PAN_LIMIT) : 0;
+    cam.y = isFinite(cam.y) ? U.clamp(cam.y, -PAN_LIMIT, PAN_LIMIT) : 0;
+    return cam;
+  };
+  Render.clampWorld = function (x, y) {
+    return {
+      x: isFinite(x) ? U.clamp(x, -WORLD_LIMIT, WORLD_LIMIT) : 0,
+      y: isFinite(y) ? U.clamp(y, -WORLD_LIMIT, WORLD_LIMIT) : 0
+    };
+  };
 
   /* ---------------- init ---------------- */
   Render.init = function () {
@@ -57,11 +80,12 @@
   };
   Render.setZoomAt = function (sx, sy, newZoom) {
     const cam = Store.doc.camera;
-    const z = U.clamp(newZoom, 0.05, 32);
+    const z = U.clamp(isFinite(newZoom) ? newZoom : 1, ZOOM_MIN, ZOOM_MAX);
     const w = Render.toWorld(sx, sy);
     cam.zoom = z;
     cam.x = w.x - (sx - cssW / 2) / z;
     cam.y = w.y - (sy - cssH / 2) / z;
+    Render.clampCam(cam);
     Render.stopAnim();
     Store.scheduleSave();
     Render.request();
@@ -77,15 +101,17 @@
   Render.animateCam = function (target, ms, done) {
     Render.stopAnim();
     const cam = Store.doc.camera;
+    Render.clampCam(cam);
+    Render.clampCam(target);
     const from = { x: cam.x, y: cam.y, zoom: cam.zoom };
     const dur = ms == null ? 280 : ms;
     const t0 = performance.now();
     const step = (now) => {
       const t = Math.min(1, (now - t0) / dur);
       const k = U.easeOut(t);
-      cam.x = U.lerp(from.x, target.x, k);
-      cam.y = U.lerp(from.y, target.y, k);
-      cam.zoom = Math.exp(U.lerp(Math.log(from.zoom), Math.log(target.zoom), k));
+      cam.x = U.clamp(U.lerp(from.x, target.x, k), -PAN_LIMIT, PAN_LIMIT);
+      cam.y = U.clamp(U.lerp(from.y, target.y, k), -PAN_LIMIT, PAN_LIMIT);
+      cam.zoom = U.clamp(Math.exp(U.lerp(Math.log(from.zoom), Math.log(target.zoom), k)), ZOOM_MIN, ZOOM_MAX);
       Render.request();
       if (App.updateStatus) { App.updateStatus(); }
       if (t < 1) { Render._anim = requestAnimationFrame(step); }
@@ -99,8 +125,12 @@
     const z = zoom == null ? cam.zoom : zoom;
     // account for the floating top bar so the target sits visually centred in the free area
     const target = { x: bbox.x + bbox.w / 2, y: bbox.y + bbox.h / 2 - 18 / z, zoom: z };
+    Render.clampCam(target);
     if (animate) { Render.animateCam(target, ms || 300); }
-    else { cam.x = target.x; cam.y = target.y; cam.zoom = target.zoom; Render.request(); Store.scheduleSave(); if (App.updateStatus) { App.updateStatus(); } }
+    else {
+      cam.x = target.x; cam.y = target.y; cam.zoom = target.zoom; Render.clampCam(cam);
+      Render.request(); Store.scheduleSave(); if (App.updateStatus) { App.updateStatus(); }
+    }
   };
   Render.contentBounds = function (visibleOnly) {
     let r = null;
@@ -118,12 +148,13 @@
     const pad = 120;
     const zx = (cssW - pad * 2) / Math.max(50, b.w);
     const zy = (cssH - pad * 2 - 60) / Math.max(50, b.h);
-    const z = U.clamp(Math.min(zx, zy), 0.05, 2);
+    const z = U.clamp(Math.min(zx, zy), ZOOM_MIN, 2);
     const cam = Store.doc.camera;
     const target = { x: b.x + b.w / 2, y: b.y + b.h / 2, zoom: z };
+    Render.clampCam(target);
     if (animate) { Render.animateCam(target, 320); }
     else {
-      cam.x = target.x; cam.y = target.y; cam.zoom = target.zoom;
+      cam.x = target.x; cam.y = target.y; cam.zoom = target.zoom; Render.clampCam(cam);
       Render.stopAnim(); Render.request(); Store.scheduleSave(); if (App.updateStatus) { App.updateStatus(); }
     }
   };
@@ -146,8 +177,15 @@
     }
     return e.ok ? e.img : null;
   }
+  Render.imageCacheSize = function () { return images.size; };
   Render.pruneImages = function () {
-    for (const id of Array.from(images.keys())) { if (!Store.doc.objects[id]) { images.delete(id); } }
+    // keep decoded bitmaps only for images that still exist with the same src
+    for (const id of Array.from(images.keys())) {
+      const o = Store.doc.objects[id];
+      const e = images.get(id);
+      if (!o || o.type !== 'image' || !e || e.src !== o.src) { images.delete(id); }
+    }
+    while (images.size > 32) { images.delete(images.keys().next().value); }
   };
 
   /* ---------------- text helpers ---------------- */
@@ -601,7 +639,9 @@
   Render.draw = function () {
     if (!ctx || !Store.doc) { return; }
     const T = Theme.T;
-    const cam = Store.doc.camera, z = cam.zoom;
+    const cam = Store.doc.camera;
+    Render.clampCam(cam);
+    const z = cam.zoom;
     const vw = cssW, vh = cssH;
     c_setup();
     function c_setup() {
@@ -613,6 +653,8 @@
     }
 
     const view = Render.viewRect(80);
+    const view160 = Render.viewRect(160);
+    const view140 = Render.viewRect(140);
     const search = App.search;
     const searching = search && search.active;
     const visibleIds = Store.queryRect(view);
@@ -621,7 +663,7 @@
       const o = Store.doc.objects[id];
       if (o.type === 'connector') {
         const b = Store.bbox(o);
-        if (b && U.rectsIntersect(b, Render.viewRect(140))) { visibleIds.add(id); }
+        if (b && U.rectsIntersect(b, view140)) { visibleIds.add(id); }
       }
     }
     const list = Store.sortedObjects(visibleIds).filter((o) => Store.layerVisible(o.layerId));
@@ -632,7 +674,7 @@
     const drawOne = (o, hq) => {
       // cheap culling against viewport (already cell-filtered, still skip far objects)
       const b = Store.bbox(o);
-      if (!b || !U.rectsIntersect(b, Render.viewRect(160))) { return; }
+      if (!b || !U.rectsIntersect(b, view160)) { return; }
       Render.paintObject(ctx, o, T, hq);
     };
     for (const o of list) { drawOne(o, null); }

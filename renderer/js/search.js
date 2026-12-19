@@ -366,6 +366,7 @@
       else if (e.key === 'ArrowDown') { e.preventDefault(); Search.move(1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); Search.move(-1); }
       else if (e.key === 'Enter') { e.preventDefault(); if (Search.results.length) { Search.jump(Search.selected); } }
+      else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) { e.preventDefault(); try { inp.select(); } catch (err) { /* ignore */ } }
       else if (e.key === 'Tab') {
         e.preventDefault();
         const keys = ['all'].concat(['headings', 'text', 'notes'].filter((k) => Search.counts[k] > 0));

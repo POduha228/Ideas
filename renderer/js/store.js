@@ -5,6 +5,8 @@
   const LS_KEY = 'ideas.doc.v1';
   const CELL = 512;
   const HISTORY_LIMIT = 120;
+  const HISTORY_BUDGET = 24 * 1024 * 1024; // hard cap on retained undo/redo snapshots
+  const bboxCache = new WeakMap();
 
   const Store = {
     doc: null,
@@ -13,12 +15,30 @@
     maxZ: 0,
     sel: new Set(),
     history: { undo: [], redo: [] },
+    historyBytes: 0,
+    onPersist: null,
     ready: false
   };
 
   /* ---------------- utility ---------------- */
   function clone(o) { return o === undefined ? undefined : JSON.parse(JSON.stringify(o)); }
   Store.clone = clone;
+  // History snapshots: share the immutable image dataURL instead of copying it
+  // on every nudge/resize, so dragging an image does not duplicate megabytes.
+  Store.cloneLite = function (o) {
+    if (o === undefined) { return undefined; }
+    const c = JSON.parse(JSON.stringify(o));
+    if (o && o.type === 'image' && typeof o.src === 'string' && o.src.length > 2048) { c.src = o.src; }
+    return c;
+  };
+  function entryBytes(e) {
+    let n = 0;
+    for (const en of (e.entries || [])) {
+      if (en.before !== undefined) { n += 220 + (en.before.type === 'image' ? 400 : 0); }
+      if (en.after !== undefined) { n += 220 + (en.after.type === 'image' ? 400 : 0); }
+    }
+    return n;
+  }
 
   function W(dx, dy) { return { x: dx - 800, y: dy - 500 }; }
 
@@ -56,8 +76,7 @@
     return w / 2;
   };
 
-  Store.bbox = function (o) {
-    if (!o) { return null; }
+  function computeBBox(o) {
     switch (o.type) {
       case 'stroke': {
         const pts = o.points || [];
@@ -92,6 +111,36 @@
       default:
         return { x: o.x, y: o.y, w: o.w, h: o.h };
     }
+  }
+  // Cached bounding boxes: pointer-move hit tests and redraws touch the same
+  // objects many times per second, and strokes would otherwise rescan all points.
+  function bboxSig(o) {
+    switch (o.type) {
+      case 'stroke': {
+        const p = o.points || [];
+        const f = p[0], l = p[p.length - 1];
+        return 's|' + p.length + '|' + (f ? f[0] + ',' + f[1] : '') + '|' + (l ? l[0] + ',' + l[1] : '') + '|' + (o.width || 0) + '|' + (o.kind || '') + '|' + (o.x || 0) + '|' + (o.y || 0);
+      }
+      case 'text':
+        return 't|' + o.x + '|' + o.y + '|' + o.w + '|' + o.h;
+      case 'connector': {
+        const a = Store.doc.objects[o.from], b = Store.doc.objects[o.to];
+        return 'c|' + (a ? bboxSig(a) : '-') + '>' + (b ? bboxSig(b) : '-');
+      }
+      case 'shape':
+        return 'h|' + (o.shape || '') + '|' + o.x + '|' + o.y + '|' + o.w + '|' + o.h + '|' + o.x1 + '|' + o.y1 + '|' + o.x2 + '|' + o.y2 + '|' + (o.width || 0);
+      default:
+        return 'd|' + o.x + '|' + o.y + '|' + o.w + '|' + o.h;
+    }
+  }
+  Store.bbox = function (o) {
+    if (!o) { return null; }
+    const c = bboxCache.get(o);
+    const sig = bboxSig(o);
+    if (c && c.sig === sig) { return c.b; }
+    const b = computeBBox(o);
+    bboxCache.set(o, { sig: sig, b: b });
+    return b;
   };
   Store.objBBox = Store.bbox;
 
@@ -227,12 +276,29 @@
   };
 
   /* ---------------- history ---------------- */
+  function trimHistory() {
+    const h = Store.history;
+    while (h.undo.length > HISTORY_LIMIT) {
+      const dropped = h.undo.shift();
+      Store.historyBytes -= dropped.bytes || 0;
+    }
+    // drop the oldest snapshots first when the byte budget is exceeded
+    while (h.undo.length > 1 && Store.historyBytes > HISTORY_BUDGET) {
+      const dropped = h.undo.shift();
+      Store.historyBytes -= dropped.bytes || 0;
+    }
+    if (Store.historyBytes < 0) { Store.historyBytes = 0; }
+  }
+  Store.clearHistory = function () {
+    Store.history.undo.length = 0; Store.history.redo.length = 0;
+    Store.historyBytes = 0;
+  };
   Store.beginChange = function (ids) {
     const before = {};
     const list = Array.isArray(ids) ? ids : [ids];
     for (const id of list) {
       const o = Store.doc.objects[id];
-      if (o) { before[id] = clone(o); }
+      if (o) { before[id] = Store.cloneLite(o); }
     }
     return {
       before: before,
@@ -241,7 +307,7 @@
         const entries = [];
         for (const id in before) {
           const cur = Store.doc.objects[id];
-          const after = cur ? clone(cur) : undefined;
+          const after = cur ? Store.cloneLite(cur) : undefined;
           if (JSON.stringify(after) !== JSON.stringify(before[id])) {
             entries.push({ id: id, before: before[id], after: after });
           }
@@ -252,9 +318,13 @@
   };
   Store.pushHistory = function (label, entries) {
     if (!entries || !entries.length) { return; }
-    Store.history.undo.push({ label: label, entries: entries });
-    if (Store.history.undo.length > HISTORY_LIMIT) { Store.history.undo.shift(); }
-    Store.history.redo.length = 0;
+    const h = Store.history;
+    for (const e of h.redo) { Store.historyBytes -= e.bytes || 0; }
+    h.redo.length = 0;
+    const bytes = entryBytes({ entries: entries });
+    h.undo.push({ label: label, entries: entries, bytes: bytes });
+    Store.historyBytes += bytes;
+    trimHistory();
     Store.scheduleSave();
     if (App.onHistory) { App.onHistory(); }
   };
@@ -298,7 +368,16 @@
   };
   Store.saveNow = function () {
     clearTimeout(saveTimer); saveTimer = null;
-    try { localStorage.setItem(LS_KEY, JSON.stringify(Store.serialize())); } catch (e) { /* quota — ignore */ }
+    try { localStorage.setItem(LS_KEY, JSON.stringify(Store.serialize())); }
+    catch (e) {
+      // quota exceeded: keep working in memory, but tell the user once that the
+      // board is no longer being autosaved (export as a file to keep it).
+      if (!Store._saveWarned) {
+        Store._saveWarned = true;
+        try { if (window.Chrome && Chrome.toast) { Chrome.toast('Local storage is full — export this board as a file to keep it safe', 3200); } } catch (err) { /* ignore */ }
+      }
+    }
+    if (Store.onPersist) { try { Store.onPersist(); } catch (e) { /* ignore */ } }
   };
 
   /* ---------------- seed board (mirrors unified-01 mockup) ---------------- */
@@ -377,6 +456,7 @@
       Store.doc = Object.assign(def, data);
       Store.doc.ui = Object.assign({}, def.ui, data.ui || {});
       Store.doc.camera = Object.assign({ x: 0, y: 0, zoom: 1 }, data.camera || {});
+      if (window.Render && Render.clampCam) { Render.clampCam(Store.doc.camera); }
       Store.maxZ = 0;
       for (const id in Store.doc.objects) {
         const o = Store.doc.objects[id];
@@ -389,7 +469,7 @@
     }
     Store.index.clear(); Store.idCells.clear();
     for (const id in Store.doc.objects) { Store.reindex(Store.doc.objects[id]); }
-    Store.history.undo.length = 0; Store.history.redo.length = 0;
+    Store.clearHistory();
     Store.ready = true;
     return loaded;
   };
@@ -397,6 +477,7 @@
   // replace the current document with an arbitrary doc (import / demo scenes)
   Store.adoptDoc = function (doc) {
     Store.doc = doc;
+    if (doc.camera && window.Render && Render.clampCam) { Render.clampCam(doc.camera); }
     Store.maxZ = 0;
     for (const id in doc.objects) {
       const o = doc.objects[id];
@@ -405,7 +486,7 @@
     }
     Store.index.clear(); Store.idCells.clear();
     for (const id in doc.objects) { Store.reindex(doc.objects[id]); }
-    Store.history.undo.length = 0; Store.history.redo.length = 0;
+    Store.clearHistory();
     Store.sel.clear();
   };
 
@@ -416,7 +497,7 @@
     Store.index.clear(); Store.idCells.clear();
     for (const id in Store.doc.objects) { Store.reindex(Store.doc.objects[id]); }
     Store.sel.clear();
-    Store.history.undo.length = 0; Store.history.redo.length = 0;
+    Store.clearHistory();
     Store.saveNow();
   };
 

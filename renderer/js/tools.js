@@ -21,7 +21,6 @@
   let ptr = null;
   let hintTimer1 = 0, hintTimer2 = 0;
   let clip = null;
-  let pendingImageWorld = null;
   let lastScreen = { x: 0, y: 0 };
 
   /* ---------------- small helpers ---------------- */
@@ -62,6 +61,14 @@
     return [o.x, o.y];
   }
   function translateObj(o, orig, dx, dy) {
+    // Keep every gesture (drag, arrow-key nudge, paste/duplicate) inside the
+    // hard world bounds: the anchor point is clamped to ±WORLD_LIMIT and the
+    // effective delta is recomputed, so nothing can be "lost" far away.
+    const lim = Render.WORLD_LIMIT || 32000;
+    const a = anchorXY(orig);
+    const tx = U.clamp(isFinite(a[0] + dx) ? a[0] + dx : a[0], -lim, lim);
+    const ty = U.clamp(isFinite(a[1] + dy) ? a[1] + dy : a[1], -lim, lim);
+    dx = tx - a[0]; dy = ty - a[1];
     if (o.type === 'stroke') {
       const src = orig.points || [];
       o.points = src.map((p) => [U.round(p[0] + dx, 2), U.round(p[1] + dy, 2)]);
@@ -202,7 +209,7 @@
     else if (t === 'text') { textDown(e, w); }
     else if (t === 'note') { noteDown(w); }
     else if (t === 'shape') { shapeDown(e, w); }
-    else if (t === 'image') { pendingImageWorld = w; U.$('#imageFile').click(); }
+    else if (t === 'image') { pickImageAt(w); }
     else if (t === 'eraser') { eraserDown(e, w); }
   }
 
@@ -499,13 +506,42 @@
 
   /* ---------------- images ---------------- */
   function readImageFile(file, cb) {
+    if (!file) { return; }
+    if (file.size > 24 * 1024 * 1024) { App.toast('That image is too large (max 24 MB)'); return; }
     const r = new FileReader();
     r.onload = () => cb(r.result);
     r.onerror = () => App.toast('Could not read that image');
     r.readAsDataURL(file);
   }
 
+  // Cap stored image data so a board (and its undo history / localStorage copy)
+  // never balloons because someone dropped a 12-megapixel photo.
+  const IMG_MAX_DIM = 1280, IMG_MAX_BYTES = 900 * 1024;
+  function shrinkImage(dataUrl, cb) {
+    if (typeof dataUrl !== 'string' || dataUrl.length <= IMG_MAX_BYTES) { cb(dataUrl); return; }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let w0 = img.naturalWidth || 1, h0 = img.naturalHeight || 1;
+        const k = Math.min(1, IMG_MAX_DIM / Math.max(w0, h0));
+        const cw = Math.max(1, Math.round(w0 * k)), ch = Math.max(1, Math.round(h0 * k));
+        const c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, cw, ch);
+        let out = c.toDataURL('image/jpeg', 0.86);
+        if (!out || out.indexOf('data:image/jpeg') !== 0) { out = c.toDataURL('image/png'); }
+        cb((out && out.length < dataUrl.length) ? out : dataUrl);
+      } catch (e) { cb(dataUrl); }
+    };
+    img.onerror = () => cb(dataUrl);
+    img.src = dataUrl;
+  }
+
   function insertImage(dataUrl, cx, cy) {
+    shrinkImage(dataUrl, (src) => insertImageFinal(src, cx, cy));
+  }
+  function insertImageFinal(dataUrl, cx, cy) {
     const layerId = activeLayerId();
     if (!layerId) { App.toast('All layers are hidden or locked'); return; }
     const img = new Image();
@@ -517,7 +553,7 @@
       const o = { id: U.uid('i'), type: 'image', layerId: layerId, x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w: w, h: h, src: dataUrl, opacity: 100 };
       if (ui().snap) { o.x = snapV(o.x); o.y = snapV(o.y); }
       Store.addObject(o);
-      Store.pushHistory('Add image', [{ id: o.id, before: undefined, after: Store.clone(o) }]);
+      Store.pushHistory('Add image', [{ id: o.id, before: undefined, after: Store.cloneLite(o) }]);
       Store.sel.clear(); Store.sel.add(o.id);
       Tools.setTool('select');
       refresh();
@@ -751,6 +787,7 @@
         const cam = Store.doc.camera, z = cam.zoom;
         cam.x = ptr.camX - (e.clientX - ptr.sx) / z;
         cam.y = ptr.camY - (e.clientY - ptr.sy) / z;
+        Render.clampCam(cam);
         Render.request();
         if (App.updateStatus) { App.updateStatus(); }
         break;
@@ -759,6 +796,12 @@
         if (!ptr.moved && Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy) < 3) { break; }
         ptr.moved = true;
         let dx = w.x - ptr.wx, dy = w.y - ptr.wy;
+        const lim = Render.WORLD_LIMIT || 32000;
+        if (ptr.prim && ptr.before[ptr.prim.id]) {
+          const a0 = anchorXY(ptr.before[ptr.prim.id]);
+          dx = U.clamp(dx, -lim - a0[0], lim - a0[0]);
+          dy = U.clamp(dy, -lim - a0[1], lim - a0[1]);
+        }
         if (ui().snap && ptr.prim && ptr.before[ptr.prim.id]) {
           const a = anchorXY(ptr.before[ptr.prim.id]);
           dx = snapV(a[0] + dx) - a[0];
@@ -935,6 +978,7 @@
       if (e.shiftKey && !dx) { dx = dy; dy = 0; }
       cam.x += dx / cam.zoom;
       cam.y += dy / cam.zoom;
+      Render.clampCam(cam);
       Render.stopAnim();
       Store.scheduleSave();
       Render.request();
@@ -1049,14 +1093,26 @@
     }
   }
 
-  function onImagePicked() {
-    const inp = U.$('#imageFile');
-    const f = inp.files && inp.files[0];
-    if (!f) { return; }
-    const w = pendingImageWorld || { x: Store.doc.camera.x, y: Store.doc.camera.y };
-    pendingImageWorld = null;
-    readImageFile(f, (dataUrl) => insertImage(dataUrl, w.x, w.y));
+  function pickImageAt(w) {
+    const at = w || { x: Store.doc.camera.x, y: Store.doc.camera.y };
+    if (window.Chrome && Chrome.openImageDialog) {
+      Chrome.openImageDialog((dataUrl) => { if (dataUrl) { insertImage(dataUrl, at.x, at.y); } });
+      return;
+    }
+    // browser fallback (no desktop bridge): temporary file input, never a native Electron dialog
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*';
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      if (!f) { return; }
+      readImageFile(f, (dataUrl) => insertImage(dataUrl, at.x, at.y));
+    });
+    inp.click();
   }
+  Tools.pickImage = function () {
+    const c = Store.doc.camera;
+    pickImageAt({ x: c.x, y: c.y });
+  };
 
   /* ---------------- init ---------------- */
   Tools.init = function () {
@@ -1073,7 +1129,6 @@
     window.addEventListener('blur', () => { spaceDown = false; document.body.classList.remove('space-pan'); });
     window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
     window.addEventListener('drop', onDrop);
-    U.$('#imageFile').addEventListener('change', onImagePicked);
     Tools.applyTool(Store.doc.ui.tool || 'select');
   };
 

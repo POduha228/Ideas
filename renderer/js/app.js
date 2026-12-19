@@ -44,9 +44,11 @@
 
   App.refreshTitle = function () {
     const name = (Store.doc && Store.doc.title) ? Store.doc.title : 'Untitled';
-    const bn = U.$('#boardName');
-    if (bn) { bn.textContent = name; }
     document.title = 'Ideas — ' + name + ' · Infinite Canvas';
+    if (window.Tabs && Tabs.activeId) {
+      const b = Tabs.boards.find((x) => x.id === Tabs.activeId);
+      if (b && b.title !== name) { b.title = name; Tabs.render(); }
+    }
   };
 
   /* ============================================================
@@ -101,6 +103,7 @@
     Chrome.retheme();
     Chrome.sync();
     App.refreshTitle();
+    if (window.Tabs && Tabs.render) { Tabs.render(); }
     Render.pruneImages();
     Render.request();
     App.updateStatus();
@@ -111,6 +114,7 @@
     const cam = Store.doc.camera;
     Render.stopAnim();
     cam.zoom = 1;
+    Render.clampCam(cam);
     Store.scheduleSave();
     Render.request();
     App.updateStatus();
@@ -258,6 +262,11 @@
     App.onBoardReplaced();
     Tools.applyTool(uiNew.tool);
     Chrome.sync();
+    if (window.Tabs && Tabs.activeId) {
+      Tabs.rename(Tabs.activeId, title);
+      Tabs.render();
+      Tabs.persist();
+    }
   };
 
   /* ============================================================
@@ -400,12 +409,25 @@
   }
 
   function onKeyDown(e) {
+    if (window.Chrome && Chrome.isModalOpen && Chrome.isModalOpen()) { return; }
     if (Editor.cur) { return; }
     if (isTypingTarget(e.target)) { return; }
     if (!Store.doc) { return; }
     const key = e.key;
     const lower = key.length === 1 ? key.toLowerCase() : key;
     const mod = e.ctrlKey || e.metaKey;
+
+    // window-level shortcuts also work while the search box has focus,
+    // because search.js stops propagation for ordinary typing keys.
+    if (mod && (lower === 'k' || lower === 'f')) {
+      e.preventDefault();
+      if (!Search.active) { Search.open(); }
+      else {
+        const inp = U.$('#searchInput');
+        try { inp.focus(); inp.select(); } catch (err) { /* ignore */ }
+      }
+      return;
+    }
 
     if (key === 'Escape') {
       if (App.closePopovers()) { e.preventDefault(); return; }
@@ -416,14 +438,27 @@
     }
 
     if (mod) {
-      if (lower === 'k' || lower === 'f') {
-        e.preventDefault();
-        if (!Search.active) { Search.open(); }
-        else {
-          const inp = U.$('#searchInput');
-          try { inp.focus(); inp.select(); } catch (err) { /* ignore */ }
+      if (window.Tabs) {
+        if (lower === 't') {
+          e.preventDefault();
+          const b = Tabs.newBoard();
+          if (b) { Chrome.toast('New board — “' + b.title + '”', 1400); }
+          return;
         }
-        return;
+        if (lower === 'w') {
+          e.preventDefault();
+          if (Tabs.activeId) { Tabs.close(Tabs.activeId); }
+          return;
+        }
+        if (key === 'Tab') {
+          e.preventDefault();
+          Tabs.cycle(e.shiftKey ? -1 : 1);
+          return;
+        }
+        if (/^[1-8]$/.test(key) && !e.altKey) {
+          const b = Tabs.boards[parseInt(key, 10) - 1];
+          if (b) { e.preventDefault(); Tabs.activate(b.id); return; }
+        }
       }
       if (lower === 'z') { e.preventDefault(); if (e.shiftKey) { Store.redo(); } else { Store.undo(); } return; }
       if (lower === 'y') { e.preventDefault(); Store.redo(); return; }
@@ -447,6 +482,26 @@
     }
 
     if (e.altKey) { return; }
+
+    // F2 — rename the active board (tab)
+    if (key === 'F2') {
+      e.preventDefault();
+      if (window.Tabs && Tabs.beginRename) { Tabs.beginRename(Tabs.activeId); }
+      return;
+    }
+
+    // [ and ] — slide the tool rail / layers panel away and back
+    if (key === '[' || key === ']') {
+      e.preventDefault();
+      const u = Store.doc.ui;
+      if (key === '[') { u.leftCollapsed = !u.leftCollapsed; } else { u.rightCollapsed = !u.rightCollapsed; }
+      Store.scheduleSave(); Chrome.sync(); Render.request();
+      const isLeft = key === '[';
+      const collapsed = isLeft ? u.leftCollapsed : u.rightCollapsed;
+      const what = isLeft ? 'Tools' : 'Panels';
+      Chrome.toast(collapsed ? what + ' hidden — press ' + key + ' or the edge handle to bring back' : what + ' shown', 1500);
+      return;
+    }
 
     // Shift+1 — zoom to fit
     if (e.shiftKey && (key === '!' || e.code === 'Digit1')) { e.preventDefault(); Render.zoomToFit(true); return; }
@@ -516,15 +571,18 @@
     App.scene = sceneParam;
     let post = null;
 
+    let demoMode = false;
     if (sceneParam && SCENES.indexOf(sceneParam) >= 0) {
       // scene docs never touch localStorage
       Store.ready = false;
+      demoMode = true;
       post = prepareScene(sceneParam);
       Theme.apply(Store.doc.ui.theme === 'dark' ? 'dark' : 'light');
     } else if (snap) {
       const doc = Store.buildSeed().doc;
       Store.adoptDoc(doc);
       Store.ready = false;
+      demoMode = true;
       Store.sel.add('seed_t2');
       Theme.apply('light');
     } else {
@@ -535,9 +593,21 @@
     }
 
     Render.init();
+    Tooltip.init();
     Chrome.init();
     Tools.init();
     Search.init();
+    if (window.Tabs) {
+      if (demoMode) {
+        Tabs.initDemo();
+        Tabs.init();
+      } else {
+        Store.onPersist = () => { Tabs.persist(); };
+        Tabs.load();
+        Tabs.init();
+        Tabs.persist();
+      }
+    }
     bindKeys();
 
     App.refreshTitle();
