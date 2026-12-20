@@ -5,7 +5,10 @@ module.exports=async({run,click,capture,call,wait,wc})=>{
   const a=await call('board_read');
   assert.equal(a.camera.x,1350);
   assert.equal(a.camera.zoom,1.25);
-  assert.equal(a.viewport.w,1180/1.25);
+  // Windows can constrain an offscreen BrowserWindow to the display size.
+  const [width,height]=await run('[window.innerWidth,window.innerHeight]');
+  assert.equal(a.viewport.w,width/1.25);
+  assert.equal(a.viewport.h,height/1.25);
   assert.ok(a.usableArea.w<a.viewport.w);
   const watching=call('board_wait',{revision:a.revision});
   await run('Store.doc.camera.x+=50;Render.request();true');
@@ -49,7 +52,8 @@ module.exports=async({run,click,capture,call,wait,wc})=>{
   assert.equal(await run('!!document.querySelector("#aiGhost")'),true);
   assert.equal(await doc(),original);
   const mouse=(type,x,y)=>wc.sendInputEvent({type,x,y,button:'left',clickCount:1,...(type==='mouseMove'?{modifiers:['leftButton']}: {})});
-  mouse('mouseDown',590,355);await wait(60);mouse('mouseMove',635,375);await wait(90);mouse('mouseUp',635,375);
+  const x=Math.round(width/2),y=Math.round(height/2);
+  mouse('mouseDown',x,y);await wait(60);mouse('mouseMove',x+45,y+20);await wait(90);mouse('mouseUp',x+45,y+20);
   await wait(80);
   await wait(2200);await capture('graph-preview');
   assert.equal(await doc(),original);
