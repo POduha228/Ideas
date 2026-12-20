@@ -14,7 +14,7 @@
     }
   };
 
-  const HOLD_SHOW = 170, HOLD_DONE = 470, MOVE_TOL = 4, MIN_STEP = 1.4;
+  const HOLD_SHOW = 170, HOLD_DONE = 470, MIN_STEP = 1.4;
   const SNAP_STEP = 32;
   let board = null;
   let spaceDown = false;
@@ -28,11 +28,26 @@
   function isTyping(t) {
     if (!t || !t.tagName) { return false; }
     const tag = t.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+    return (tag === 'INPUT' && t.type !== 'range') || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
   }
   function snapV(v) { return ui().snap ? Math.round(v / SNAP_STEP) * SNAP_STEP : v; }
-  function curColorRef() {
+  Tools.isBrush = () => ['pen', 'marker', 'highlighter'].includes(Tools.tool);
+  Tools.usesDrawingStyle = () => Tools.isBrush() || Tools.tool === 'shape' || Tools.tool === 'arrow';
+
+  // Older boards have one shared style. Seed each brush when it is first used.
+  Tools.style = function () {
     const u = ui();
+    if (!Tools.isBrush()) { return u; }
+    if (!u.brushes || typeof u.brushes !== 'object' || Array.isArray(u.brushes)) { u.brushes = {}; }
+    const key = Tools.tool;
+    const saved = u.brushes[key];
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      u.brushes[key] = { colorIdx: u.colorIdx, customColor: u.customColor, widthIdx: u.widthIdx, opacity: 100 };
+    }
+    return u.brushes[key];
+  };
+
+  function curColorRef(u = ui()) {
     return (u.colorIdx | 0) >= 5 ? (u.customColor || Theme.T.custom) : ('pal:' + (u.colorIdx | 0));
   }
   function activeLayerId() {
@@ -91,7 +106,7 @@
     el.style.top = Math.round(cy) + 'px';
     el.classList.remove('hidden', 'progress', 'done');
     if (cls) { el.classList.add(cls); }
-    U.$('#hintText').textContent = text;
+    U.$('#hintText').textContent = I18n.t(text);
   }
   function hideHint() {
     const el = U.$('#hint');
@@ -103,19 +118,18 @@
   }
   function armHoldTimers() {
     resetHoldTimers();
+    if (Tabs.prefs.straighten === false) return;
+    const delay = Tabs.prefs.holdDelay || HOLD_DONE;
     hintTimer1 = setTimeout(() => {
-      if (ptr && ptr.mode === 'stroke' && !ptr.held) { showHint(lastScreen.x, lastScreen.y, 'progress', 'Hold to straighten'); }
-    }, HOLD_SHOW);
+      if (ptr?.mode === 'stroke') { showHint(lastScreen.x, lastScreen.y, 'progress', 'Hold to straighten'); }
+    }, Math.min(HOLD_SHOW,delay/2));
     hintTimer2 = setTimeout(() => {
-      if (ptr && ptr.mode === 'stroke' && !ptr.held) {
-        ptr.held = true;
-        const d = ptr.draft;
-        d.held = true;
-        d.p1 = [d.cur[0], d.cur[1]];
-        showHint(lastScreen.x, lastScreen.y, 'done', 'Release to straighten');
+      if (ptr?.mode === 'stroke') {
+        ptr.draft.held = true;
+        showHint(lastScreen.x, lastScreen.y, 'done', 'Drag to adjust endpoint');
         Render.request();
       }
-    }, HOLD_DONE);
+    }, delay);
   }
 
   /* ---------------- cursor ---------------- */
@@ -130,17 +144,19 @@
     const r = Render.screenRect(b);
     const R = 9;
     const near = (hx, hy) => Math.hypot(sx - hx, sy - hy) <= R;
-    if (o.type === 'card' || o.type === 'sticky' || o.type === 'image' || (o.type === 'shape' && (o.shape === 'rect' || o.shape === 'ellipse'))) {
+    if (o.type === 'card' || Typography.isText(o) || o.type === 'image' || (o.type === 'shape' && (o.shape === 'rect' || o.shape === 'ellipse'))) {
       if (near(r.x, r.y)) { return 'nw'; }
       if (near(r.x + r.w, r.y)) { return 'ne'; }
       if (near(r.x, r.y + r.h)) { return 'sw'; }
       if (near(r.x + r.w, r.y + r.h)) { return 'se'; }
+      if (o.type === 'text' && near(Render.widthGripX(r), r.y + r.h / 2)) { return 'width'; }
     }
     if (o.type === 'card') {
       if (near(r.x + r.w, r.y + r.h / 2)) { return 'connect'; }
     }
-    if (o.type === 'shape' && (o.shape === 'arrow' || o.shape === 'line')) {
-      const a = Render.toScreen(o.x1, o.y1), c = Render.toScreen(o.x2, o.y2);
+    const ends = Render.lineEnds(o);
+    if (ends) {
+      const [a, c] = ends;
       if (Math.hypot(sx - a.x, sy - a.y) <= R) { return 'p1'; }
       if (Math.hypot(sx - c.x, sy - c.y) <= R) { return 'p2'; }
     }
@@ -161,6 +177,7 @@
           const o = Store.doc.objects[Array.from(Store.sel)[0]];
           const h = handleAt(o, sx, sy);
           if (h === 'connect') { setCursor('crosshair'); return; }
+          if (h === 'width') { setCursor('ew-resize'); return; }
           if (h === 'nw' || h === 'se') { setCursor('nwse-resize'); return; }
           if (h === 'ne' || h === 'sw') { setCursor('nesw-resize'); return; }
           if (h === 'p1' || h === 'p2') { setCursor('crosshair'); return; }
@@ -208,7 +225,7 @@
     else if (t === 'pen' || t === 'marker' || t === 'highlighter') { strokeDown(e, w); }
     else if (t === 'text') { textDown(e, w); }
     else if (t === 'note') { noteDown(w); }
-    else if (t === 'shape') { shapeDown(e, w); }
+    else if (t === 'shape' || t === 'arrow') { shapeDown(e, w); }
     else if (t === 'image') { pickImageAt(w); }
     else if (t === 'eraser') { eraserDown(e, w); }
   }
@@ -236,6 +253,32 @@
     return m;
   }
 
+  function members(o) {
+    if (!o.group) return [o.id];
+    return Object.values(Store.doc.objects).filter(x=>x.group===o.group && !Store.isLocked(x)).map(x=>x.id);
+  }
+  function includeGroups() {
+    const groups = new Set([...Store.sel].map(id=>Store.doc.objects[id]?.group).filter(Boolean));
+    if (groups.size) for (const o of Object.values(Store.doc.objects)) {
+      if (groups.has(o.group) && !Store.isLocked(o)) Store.sel.add(o.id);
+    }
+  }
+  Tools.group = function (split=false) {
+    includeGroups();
+    const ids = [...Store.sel].filter(id=>{
+      const o=Store.doc.objects[id];
+      return o && o.type!=='connector' && !Store.isLocked(o) && (!split || o.group);
+    });
+    if (ids.length < (split ? 1 : 2)) { App.toast(split ? 'Select a group' : 'Select at least two objects'); return; }
+    const change=Store.beginChange(ids), group=U.uid('g');
+    for (const id of ids) {
+      if (split) delete Store.doc.objects[id].group;
+      else Store.doc.objects[id].group=group;
+    }
+    change.commit(split?'Ungroup':'Group');
+    refresh(); App.toast(split?'Ungrouped':'Grouped',1200);
+  };
+
   function selectDown(e, w) {
     const sx = e.clientX, sy = e.clientY;
     if (Store.sel.size === 1) {
@@ -244,21 +287,23 @@
         const h = handleAt(o, sx, sy);
         if (h === 'connect') { startConnector(e, o, w); return; }
         if (h === 'p1' || h === 'p2') { startShapeEnd(e, o, h); return; }
-        if (h === 'nw' || h === 'ne' || h === 'sw' || h === 'se') { startResize(e, o, h); return; }
+        if (h === 'width' || h === 'nw' || h === 'ne' || h === 'sw' || h === 'se') { startResize(e, o, h); return; }
       }
     }
     const hit = Render.hitTest(w.x, w.y);
     if (hit) {
       if (Store.isLocked(hit)) { App.toast('This layer is locked or hidden'); return; }
       if (e.shiftKey) {
-        if (Store.sel.has(hit.id)) { Store.sel.delete(hit.id); } else { Store.sel.add(hit.id); }
+        const remove=Store.sel.has(hit.id);
+        for (const id of members(hit)) { if (remove) Store.sel.delete(id); else Store.sel.add(id); }
         refresh(); Render.request();
         return;
       }
       if (!Store.sel.has(hit.id)) {
-        Store.sel.clear(); Store.sel.add(hit.id);
+        Store.sel = new Set(members(hit));
         refresh();
       }
+      includeGroups();
       const ids = Array.from(Store.sel).filter((id) => {
         const o = Store.doc.objects[id];
         return o && o.type !== 'connector' && !Store.isLocked(o);
@@ -287,7 +332,7 @@
   }
 
   function startResize(e, o, h) {
-    ptr = { mode: 'resize', id: e.pointerId, o: o, handle: h, before: Store.clone(o), change: Store.beginChange([o.id]) };
+    ptr = { mode: 'resize', id: e.pointerId, sx: e.clientX, sy: e.clientY, o: o, handle: h, before: Store.clone(o), change: Store.beginChange([o.id]) };
     App.dragMode = 'resize';
     capture(e);
   }
@@ -324,6 +369,7 @@
       const b = Store.bbox(o);
       if (b && U.rectsIntersect(b, rect)) { Store.sel.add(id); }
     }
+    includeGroups();
     refresh(); Render.request();
   }
 
@@ -348,22 +394,21 @@
     const tool = Tools.tool;
     const layerId = inkLayerId();
     if (!layerId) { App.toast('All layers are hidden or locked'); return; }
-    const u = ui();
+    const u = Tools.style();
     const widths = Tools.widthSets[tool] || Tools.widthSets.pen;
-    const width = widths[U.clamp(u.widthIdx | 0, 0, 2)];
+    const width = u.customWidth ? U.clamp(+u.customWidth,0.5,120)/Store.brushScale(tool) : widths[U.clamp(u.widthIdx | 0, 0, 2)];
     const o = {
       id: U.uid('s'), type: 'stroke', layerId: layerId, kind: tool,
-      points: [[U.round(w.x, 2), U.round(w.y, 2)]], color: curColorRef(), width: width, opacity: 100, straight: false
+      points: [[U.round(w.x, 2), U.round(w.y, 2)]], color: curColorRef(u), width: width, opacity: U.clamp(Number(u.opacity) || 100, 1, 100), straight: false
     };
-    const draft = { kind: 'stroke', o: o, held: false, p0: [w.x, w.y], p1: [w.x, w.y], cur: [w.x, w.y] };
+    const draft = { kind: 'stroke', o: o, held: false, p0: [w.x, w.y], p1: [w.x, w.y] };
     App.draft = draft;
     ptr = {
       mode: 'stroke', id: e.pointerId, draft: draft,
-      sx: e.clientX, sy: e.clientY, lastS: [e.clientX, e.clientY], held: false
+      sx: e.clientX, sy: e.clientY, lastS: [e.clientX, e.clientY]
     };
     App.dragMode = 'stroke';
     capture(e);
-    armHoldTimers();
     Render.request();
   }
 
@@ -376,10 +421,10 @@
     ptr = null;
     const z = Store.doc.camera.zoom;
     let pts;
-    if (p.held) {
-      const p0 = d.p0, p1 = d.cur;
+    if (d.held) {
+      const { p0, p1 } = d;
       const distS = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * z;
-      pts = distS >= 6 ? [[p0[0], p0[1]], [p1[0], p1[1]]] : [[p0[0], p0[1]]];
+      pts = distS >= 1 ? [p0, p1] : [p0];
       d.o.straight = pts.length === 2;
     } else {
       const eps = Math.max(0.3, 0.85 / z);
@@ -398,18 +443,14 @@
     if (!layerId) { App.toast('All layers are hidden or locked'); return; }
     const x = ui().snap ? snapV(w.x) : Math.round(w.x);
     const y = ui().snap ? snapV(w.y) : Math.round(w.y);
-    const size = 32;
     const o = {
-      id: U.uid('t'), type: 'text', layerId: layerId, x: x, y: y, text: '', size: size,
-      bold: !!ui().textBold, italic: !!ui().textItalic, underline: !!ui().textUnderline,
-      color: curColorRef(), font: ui().font || "'Segoe UI', sans-serif",
-      opacity: 100, width: null, w: Math.ceil(size * 0.6), h: Math.round(size * 1.33)
+      id: U.uid('t'), type: 'text', layerId, x, y, text: '',
+      ...Typography.defaults(ui()), opacity: ui().textOpacity ?? 100, width: null
     };
     Store.addObject(o);
-    Store.reindex(o);
     Store.sel.clear(); Store.sel.add(o.id);
     App.pendingNewId = o.id;
-    Tools.setTool('select');
+    finishPlacement('text');
     Editor.start(o.id, 'text');
     refresh();
     Render.request();
@@ -448,11 +489,11 @@
     let n = 0;
     for (const id in Store.doc.objects) { if (Store.doc.objects[id].type === 'sticky') { n++; } }
     const info = Theme.sticky[n % Theme.sticky.length];
-    const o = { id: U.uid('n'), type: 'sticky', layerId: layerId, x: x, y: y, w: size, h: size, text: '', fill: info.fill, ink: info.ink, opacity: 100 };
+    const o = { id: U.uid('n'), type: 'sticky', layerId: layerId, x: x, y: y, w: size, h: size, text: '', fill: ui().noteFill || info.fill, ink: ui().noteFill ? (U.luminance(ui().noteFill) > .55 ? '#1B1B19' : '#FFFFFF') : info.ink, opacity: ui().noteOpacity ?? 100 };
     Store.addObject(o);
     Store.sel.clear(); Store.sel.add(o.id);
     App.pendingNewId = o.id;
-    Tools.setTool('select');
+    finishPlacement('note');
     Editor.start(o.id, 'text');
     refresh();
     Render.request();
@@ -461,20 +502,31 @@
   Tools.addTextAt = function (w) { createTextAt(w); };
 
   /* ---------------- shapes ---------------- */
+  // Keep the constrained endpoint on the grid when snapping is enabled.
+  function constrainedEnd(x0, y0, x, y) {
+    const dx = x - x0, dy = y - y0;
+    const threshold = Math.tan(Math.PI / 8);
+    if (Math.abs(dy) < Math.abs(dx) * threshold) { return [x, y0]; }
+    if (Math.abs(dx) < Math.abs(dy) * threshold) { return [x0, y]; }
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    return [x0 + Math.sign(dx) * side, y0 + Math.sign(dy) * side];
+  }
+
   function shapeDown(e, w) {
     const layerId = activeLayerId();
     if (!layerId) { App.toast('All layers are hidden or locked'); return; }
-    const shape = e.shiftKey ? 'ellipse' : (e.altKey ? 'arrow' : 'rect');
+    const shape = Tools.tool === 'arrow' ? 'arrow' : e.shiftKey ? 'ellipse' : (e.altKey ? 'arrow' : 'rect');
     const widths = Tools.widthSets.shape;
-    const width = widths[U.clamp(ui().widthIdx | 0, 0, 2)];
+    const width = ui().customWidth ? U.clamp(+ui().customWidth, .5, 120) : widths[U.clamp(ui().widthIdx | 0, 0, 2)];
     const ox = ui().snap ? snapV(w.x) : w.x, oy = ui().snap ? snapV(w.y) : w.y;
     const o = {
       id: U.uid('r'), type: 'shape', shape: shape, layerId: layerId, stroke: curColorRef(), width: width,
-      fill: 'none', opacity: 100, x: ox, y: oy, w: 0, h: 0, x1: ox, y1: oy, x2: ox, y2: oy
+      fill: shape === 'arrow' ? 'none' : ui().shapeFill || 'none', opacity: U.clamp(Number(ui().opacity) || 100, 1, 100),
+      x: ox, y: oy, w: 0, h: 0, x1: ox, y1: oy, x2: ox, y2: oy
     };
     const draft = { kind: 'shape', o: o };
     App.draft = draft;
-    ptr = { mode: 'shape', id: e.pointerId, draft: draft, ox: ox, oy: oy, sx: e.clientX, sy: e.clientY, started: false };
+    ptr = { mode: 'shape', tool: Tools.tool, id: e.pointerId, draft: draft, ox: ox, oy: oy, sx: e.clientX, sy: e.clientY, started: false };
     App.dragMode = 'shape';
     capture(e);
     Render.request();
@@ -496,9 +548,9 @@
     }
     if (ok) {
       Store.addObject(o);
-      Store.pushHistory('Add shape', [{ id: o.id, before: undefined, after: Store.clone(o) }]);
+      Store.pushHistory(o.shape === 'arrow' ? 'Add arrow' : 'Add shape', [{ id: o.id, before: undefined, after: Store.clone(o) }]);
       Store.sel.clear(); Store.sel.add(o.id);
-      Tools.setTool('select');
+      finishPlacement(p.tool);
       refresh();
     }
     Render.request();
@@ -555,7 +607,7 @@
       Store.addObject(o);
       Store.pushHistory('Add image', [{ id: o.id, before: undefined, after: Store.cloneLite(o) }]);
       Store.sel.clear(); Store.sel.add(o.id);
-      Tools.setTool('select');
+      finishPlacement('image');
       refresh();
       Render.request();
     };
@@ -639,13 +691,17 @@
   }
 
   function pasteItems(items, conns, offset) {
-    const map = {};
+    const map = {}, groups = new Map();
     const created = [];
     for (const it of items) {
       const b = Store.clone(it);
       const c = Store.clone(it);
       c.id = U.uid('p');
       map[b.id] = c.id;
+      if (c.group) {
+        if (!groups.has(c.group)) groups.set(c.group,U.uid('g'));
+        c.group=groups.get(c.group);
+      }
       translateObj(c, b, offset, offset);
       c.z = null;
       if (c.type === 'text') { c.w = null; c.h = null; Store.ensureTextDims(c); }
@@ -692,6 +748,7 @@
     pasteItems(c.items, c.conns, 24);
   };
   Tools.selectAll = function () {
+    if(Tools.tool!=='select')Tools.setTool('select');
     Store.sel.clear();
     for (const id in Store.doc.objects) {
       const o = Store.doc.objects[id];
@@ -820,6 +877,32 @@
       }
       case 'resize': {
         const b = ptr.before;
+        if (b.type === 'text') {
+          if (ptr.handle === 'width') {
+            ptr.o.width = Math.max(32, Math.round(b.w + (e.clientX - ptr.sx) / Store.doc.camera.zoom));
+            Typography.fit(ptr.o);
+            Store.reindex(ptr.o);
+            Render.request();
+            break;
+          }
+          // Scale around the opposite corner, preserving relative sizes of styled runs.
+          const west = ptr.handle.includes('w'), north = ptr.handle.includes('n');
+          const dx = (e.clientX - ptr.sx) * (west ? -1 : 1);
+          const dy = (e.clientY - ptr.sy) * (north ? -1 : 1);
+          const ratio = 1 + (dx * b.w + dy * b.h) / ((b.w ** 2 + b.h ** 2) * Store.doc.camera.zoom);
+          const o = ptr.o;
+          o.size = b.size;
+          if (b.runs) { o.runs = b.runs; } else { delete o.runs; }
+          Typography.apply(o, 'size', n => Math.max(8, n * ratio));
+          if (b.width) { o.width = Math.max(32, b.width * o.size / Typography.base(b).size); }
+          Typography.fit(o);
+          o.x = west ? b.x + b.w - o.w : b.x;
+          o.y = north ? b.y + b.h - o.h : b.y;
+          Store.reindex(o);
+          Chrome.syncText();
+          Render.request();
+          break;
+        }
         let x1 = b.x, y1 = b.y, x2 = b.x + b.w, y2 = b.y + b.h;
         const wx = ui().snap ? snapV(w.x) : w.x, wy = ui().snap ? snapV(w.y) : w.y;
         const hI = ptr.handle;
@@ -831,8 +914,9 @@
         const o = ptr.o;
         o.x = x1; o.y = y1; o.w = x2 - x1; o.h = y2 - y1;
         if (o.type === 'sticky') {
-          const info = Theme.stickyByFill(o.fill);
-          o.ink = info.ink;
+          Typography.fit(o);
+          if (hI.includes('w')) { o.x = x2 - o.w; }
+          if (hI.includes('n')) { o.y = y2 - o.h; }
         }
         Store.reindex(o);
         Render.request();
@@ -840,8 +924,17 @@
       }
       case 'shapeend': {
         const o = ptr.o;
-        const wx = ui().snap ? snapV(w.x) : w.x, wy = ui().snap ? snapV(w.y) : w.y;
-        if (ptr.which === 'p1') { o.x1 = wx; o.y1 = wy; } else { o.x2 = wx; o.y2 = wy; }
+        const first = ptr.which === 'p1';
+        if (o.type === 'stroke') {
+          const end = e.shiftKey ? constrainedEnd(...o.points[first ? 1 : 0], w.x, w.y) : [w.x, w.y];
+          o.points[first ? 0 : 1] = end.map(n => U.round(n, 2));
+        } else {
+          let x = snapV(w.x), y = snapV(w.y);
+          if (e.shiftKey) {
+            [x, y] = constrainedEnd(first ? o.x2 : o.x1, first ? o.y2 : o.y1, x, y);
+          }
+          if (first) { o.x1 = x; o.y1 = y; } else { o.x2 = x; o.y2 = y; }
+        }
         Store.reindex(o);
         Render.request();
         break;
@@ -862,27 +955,20 @@
       }
       case 'stroke': {
         const d = ptr.draft;
-        d.cur = [w.x, w.y];
-        const fromLast = Math.hypot(e.clientX - ptr.lastS[0], e.clientY - ptr.lastS[1]);
-        if (ptr.held) {
-          if (fromLast > MOVE_TOL) {
-            ptr.held = false; d.held = false;
-            hideHint();
-            armHoldTimers();
-          } else {
-            d.p1 = [w.x, w.y];
-            Render.request();
-            break;
-          }
-        }
         d.p1 = [w.x, w.y];
+        // Once straightened, the rest of this gesture only moves the endpoint.
+        if (d.held) {
+          hideHint();
+          Render.request();
+          break;
+        }
+        const fromLast = Math.hypot(e.clientX - ptr.lastS[0], e.clientY - ptr.lastS[1]);
         if (fromLast >= MIN_STEP) {
           if (d.o.points.length < 6000) { d.o.points.push([U.round(w.x, 2), U.round(w.y, 2)]); }
           ptr.lastS = [e.clientX, e.clientY];
-          if (!d.held) {
-            hideHint();
-            armHoldTimers();
-          }
+          hideHint();
+          if (Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy) >= 6) { armHoldTimers(); }
+          else { resetHoldTimers(); }
           Render.request();
         }
         break;
@@ -894,6 +980,7 @@
         let wx = w.x, wy = w.y;
         if (ui().snap) { wx = snapV(wx); wy = snapV(wy); }
         if (o.shape === 'arrow') {
+          if (e.shiftKey) { [wx, wy] = constrainedEnd(ptr.ox, ptr.oy, wx, wy); }
           o.x1 = ptr.ox; o.y1 = ptr.oy; o.x2 = wx; o.y2 = wy;
         } else {
           o.x = Math.min(ptr.ox, wx); o.y = Math.min(ptr.oy, wy);
@@ -948,6 +1035,7 @@
         finishConnector(p, w);
         break;
       case 'stroke':
+        if (p.draft.held && e.type === 'pointerup') { p.draft.p1 = [w.x, w.y]; }
         finishStroke(p);
         break;
       case 'shape':
@@ -965,6 +1053,7 @@
   }
 
   /* ---------------- wheel / zoom ---------------- */
+  Tools.onWheel = onWheel;
   function onWheel(e) {
     e.preventDefault();
     const cam = Store.doc.camera;
@@ -988,8 +1077,22 @@
   }
 
   /* ---------------- double click / context menu ---------------- */
+  function autoWidth(o) {
+    if (!o.width || Store.isLocked(o)) { return; }
+    const change = Store.beginChange([o.id]);
+    o.width = null;
+    Typography.fit(o);
+    Store.reindex(o);
+    change.commit('Auto width');
+    Render.request();
+  }
+
   function onDbl(e) {
-    if (Search.active) { return; }
+    if (Search.active || Editor.cur) { return; }
+    if (Store.sel.size === 1) {
+      const o = Store.doc.objects[Store.sel.values().next().value];
+      if (handleAt(o, e.clientX, e.clientY) === 'width') { autoWidth(o); return; }
+    }
     const w = Render.toWorld(e.clientX, e.clientY);
     const hit = Render.hitTest(w.x, w.y);
     if (hit) {
@@ -1012,7 +1115,7 @@
     const hit = Render.hitTest(w.x, w.y);
     if (hit && !Store.isLocked(hit)) {
       if (!Store.sel.has(hit.id)) {
-        Store.sel.clear(); Store.sel.add(hit.id);
+        Store.sel = new Set(members(hit));
         refresh(); Render.request();
       }
       const o = hit;
@@ -1022,9 +1125,14 @@
         items.push({ label: 'Edit subtitle', action: () => focusObj(o.id, 'sub') });
       }
       if (o.type === 'sticky' || o.type === 'text') { items.push({ label: 'Edit text', k: 'Enter', action: () => focusObj(o.id, 'text') }); }
+      if (o.type === 'text' && o.width) {
+        items.push({ label: 'Fit width to text', action: () => autoWidth(o) });
+      }
       if (o.type === 'shape' && (o.shape === 'rect' || o.shape === 'ellipse')) {
         items.push({ label: o.shape === 'rect' ? 'Switch to ellipse' : 'Switch to rectangle', action: () => Tools.toggleShapeKind(o) });
       }
+      if (Store.sel.size>1) items.push({label:'Group',k:'Ctrl G',action:()=>Tools.group()});
+      if (o.group) items.push({label:'Ungroup',k:'Ctrl Shift G',action:()=>Tools.group(true)});
       items.push({ label: 'Bring to front', action: () => Tools.zOrder('front') });
       items.push({ label: 'Send to back', action: () => Tools.zOrder('back') });
       items.push({ sep: true });
@@ -1074,7 +1182,7 @@
 
   /* ---------------- keyboard helpers (space pan) ---------------- */
   function onKeyDown(e) {
-    if (e.code === 'Space' && !isTyping(e.target) && !Search.active) {
+    if (e.code === 'Space' && !isTyping(e.target) && !Search.active && !Chrome.isModalOpen() && !Editor.cur && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (!spaceDown) {
         spaceDown = true;
         document.body.classList.add('space-pan');
@@ -1084,13 +1192,15 @@
     }
   }
   function onKeyUp(e) {
-    if (e.code === 'Space') {
-      if (spaceDown) {
-        spaceDown = false;
-        document.body.classList.remove('space-pan');
-        updateCursor(null);
-      }
-    }
+    if (e.code === 'Space') { releasePan(); }
+    if (held.delete(e.code)) { syncTool(); }
+  }
+
+  function releasePan() {
+    if (!spaceDown) { return; }
+    spaceDown = false;
+    document.body.classList.remove('space-pan');
+    updateCursor(null);
   }
 
   function pickImageAt(w) {
@@ -1125,29 +1235,53 @@
     board.addEventListener('wheel', onWheel, { passive: false });
     board.addEventListener('contextmenu', onCtx);
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', () => { spaceDown = false; document.body.classList.remove('space-pan'); });
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', Tools.releaseKeys);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { Tools.releaseKeys(); } });
     window.addEventListener('dragover', (e) => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
     window.addEventListener('drop', onDrop);
     Tools.applyTool(Store.doc.ui.tool || 'select');
   };
 
-  Tools.applyTool = function (name) {
+  // Only the pinned tool belongs in the board. Key repeats must not reorder the stack.
+  const held = new Map();
+  function syncTool(force = false) {
+    const name = Array.from(held.values()).pop() || ui().tool || 'select';
+    if (!force && Tools.tool === name) { return; }
     Tools.tool = name;
-    Store.doc.ui.tool = name;
     document.body.setAttribute('data-tool', name);
-    U.$$('#rail .tool').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tool') === name));
-    if (App.hoverCardId) { App.hoverCardId = null; }
+    App.hoverCardId = null;
     updateCursor(null);
+    Chrome.syncTool();
     Render.request();
-    if (App.updateStatus) { App.updateStatus(); }
+    App.updateStatus();
+  }
+  Tools.isHeld = code => held.has(code);
+  Tools.holdTool = function (code, name) {
+    held.set(code, name);
+    syncTool();
+  };
+  Tools.releaseKeys = function () {
+    held.clear();
+    releasePan();
+    syncTool();
+  };
+  Tools.applyTool = function (name) {
+    held.clear();
+    releasePan();
+    ui().tool = name;
+    syncTool(true);
   };
   Tools.setTool = function (name) {
-    if (Tools.tool === name) { return; }
-    Editor.cur && Editor.commit();
+    if (Editor.cur) { Editor.commit(); }
     Tools.applyTool(name);
     Store.scheduleSave();
   };
+
+  // A temporary tool may have been released while dragging or waiting for a file.
+  function finishPlacement(name) {
+    if (!held.size && ui().tool === name) { Tools.setTool('select'); }
+  }
 
   window.Tools = Tools;
 })();

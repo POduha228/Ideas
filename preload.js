@@ -14,8 +14,8 @@ contextBridge.exposeInMainWorld('desktop', {
   fsRead: (payload) => ipcRenderer.invoke('fs:read', payload),
   fsWrite: (payload) => ipcRenderer.invoke('fs:write', payload),
   fsExists: (p) => ipcRenderer.invoke('fs:exists', p),
-  // in-app git versions
-  gitInfo: () => ipcRenderer.invoke('git:info'),
-  gitCheckpoint: (payload) => ipcRenderer.invoke('git:checkpoint', payload),
-  gitRestore: (payload) => ipcRenderer.invoke('git:restore', payload)
+  aiSession: start => ipcRenderer.invoke('ai:session',start),
+  aiRequests: cb => ipcRenderer.on('ai:request', (_,message)=>cb(message)),
+  aiReply: (id,result) => ipcRenderer.send('ai:reply',id,result),
+  projects: (op, arg) => ipcRenderer.sendSync('projects',op,arg)
 });

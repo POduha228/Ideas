@@ -1,11 +1,15 @@
 {
   "name": "ideas-infinite-canvas",
   "productName": "Ideas",
-  "version": "1.0.0",
+  "private": true,
+  "repository": "github:POduha228/Ideas",
+  "version": "0.9.0-beta.2",
   "description": "Local-first infinite canvas for ideas: drawing, text, sticky notes, connectors, search.",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node tests/library.js && electron tests/shortcuts.js && electron tests/workspace.js",
+    "build:win": "node -e \"require('electron')\" && pwsh -NoProfile -File scripts/build.ps1"
   },
   "devDependencies": {
     "electron": "45.8.1"

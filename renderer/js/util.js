@@ -98,59 +98,11 @@
   };
 
   /* ---------- text measuring / wrapping ---------- */
-  const _mw = new Map();
-  U.measure = (ctx, text, font) => {
-    const key = font + '|' + text;
-    let v = _mw.get(key);
-    if (v == null) {
-      ctx.save();
-      ctx.font = font;
-      v = ctx.measureText(text).width;
-      ctx.restore();
-      if (_mw.size > 4000) { _mw.clear(); }
-      _mw.set(key, v);
-    }
-    return v;
-  };
   U.fontStr = (o) => {
     const w = o.bold ? '600 ' : (o.weight || '400 ');
     const it = o.italic ? 'italic ' : '';
     const fam = o.font || "'Segoe UI', sans-serif";
     return it + w + (o.size || 32) + 'px ' + fam;
-  };
-  // wraps text into lines with start offsets in the original string
-  U.wrapLines = (ctx, text, font, maxW) => {
-    const lines = [];
-    const paras = String(text == null ? '' : text).split('\n');
-    let offset = 0;
-    ctx.save();
-    ctx.font = font;
-    for (let p = 0; p < paras.length; p++) {
-      const para = paras[p];
-      const n = para.length;
-      if (n === 0) { lines.push({ text: '', start: offset }); offset += 1; continue; }
-      let start = 0;
-      while (start < n) {
-        let end = start;
-        let lastBreak = -1;
-        let width = 0;
-        while (end < n) {
-          const ch = para[end];
-          if (ch === ' ') { lastBreak = end; }
-          const w = ctx.measureText(para.slice(start, end + 1)).width;
-          if (w > maxW && end > start) { break; }
-          width = w;
-          end++;
-        }
-        if (end < n && lastBreak > start) { end = lastBreak; }
-        lines.push({ text: para.slice(start, end).replace(/\s+$/, ''), start: offset + start });
-        start = end;
-        while (start < n && para[start] === ' ') { start++; }
-      }
-      offset += n + 1;
-    }
-    ctx.restore();
-    return lines;
   };
   U.truncate = (ctx, text, font, maxW) => {
     ctx.save(); ctx.font = font;

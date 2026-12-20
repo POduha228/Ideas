@@ -6,7 +6,7 @@
    ============================================================ */
 (function () {
   const Tooltip = {};
-  const SHOW_DELAY = 380;
+  const SHOW_DELAY = 1200;
   const HIDE_DELAY = 70;
   let el = null;
   let cur = null;       // element the tooltip belongs to
@@ -49,9 +49,9 @@
   }
 
   function build(hit) {
-    const tip = hit.getAttribute('data-tip') || '';
-    const desc = hit.getAttribute('data-desc') || '';
-    const keys = hit.getAttribute('data-keys') || '';
+    const tip = hit.matches('.tab,.layer-row') ? hit.dataset.tip : I18n.t(hit.getAttribute('data-tip') || '');
+    const desc = I18n.t(hit.getAttribute('data-desc') || '');
+    const keys = (hit.matches('#rail .tool') ? I18n.t('Hold')+' ' : '') + (hit.getAttribute('data-keys') || '');
     const html = '<div class="tip-main"><span class="tip-title">' + U.escapeHtml(tip) + '</span>' +
       (keys ? '<span class="tip-keys">' + keyChips(keys) + '</span>' : '') + '</div>' +
       (desc ? '<div class="tip-desc">' + U.escapeHtml(desc) + '</div>' : '');
@@ -128,16 +128,12 @@
     }
   };
 
-  function armShow(hit, delay) {
+  function armShow(hit) {
     clearTimers();
     if (!hit) { return; }
     if (shown && cur === hit) { return; }
-    if (shown) {
-      // moving between two controls: swap instantly for a calm, responsive feel
-      showNow(hit);
-      return;
-    }
-    showTimer = setTimeout(() => { showTimer = 0; showNow(hit); }, delay == null ? SHOW_DELAY : delay);
+    if (shown) { hideNow(true); }
+    showTimer = setTimeout(() => { showTimer = 0; showNow(hit); }, Tabs.prefs.tipDelay ?? SHOW_DELAY);
   }
 
   function armHide() {
@@ -153,28 +149,26 @@
     Tooltip._inited = true;
 
     document.addEventListener('pointerover', (e) => {
-      if (e.pointerType === 'touch') { return; }
+      if (e.pointerType === 'touch' || e.buttons) { return; }
       const hit = targetOf(e.target);
-      if (hit) { armShow(hit); }
+      if (hit && hit !== targetOf(e.relatedTarget)) { armShow(hit); }
     });
     document.addEventListener('pointerout', (e) => {
-      if (!cur) { return; }
-      const to = e.relatedTarget;
-      if (to && cur.contains(to)) { return; }
-      armHide();
+      const hit = targetOf(e.target);
+      if (hit && hit !== targetOf(e.relatedTarget)) { armHide(); }
     });
     // keyboard focus shows the tip too (only for non-text controls)
     document.addEventListener('focusin', (e) => {
       const hit = targetOf(e.target);
-      if (!hit) { return; }
+      if (!hit || !e.target.matches(':focus-visible')) { return; }
       const tag = e.target.tagName;
       if (tag === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') { return; }
       if (tag === 'TEXTAREA') { return; }
-      armShow(hit, 140);
+      armShow(hit);
     });
     document.addEventListener('focusout', () => { armHide(); });
     document.addEventListener('pointerdown', () => { hideNow(true); }, true);
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideNow(true); } }, true);
+    document.addEventListener('keydown', (e) => { hideNow(true); }, true);
     document.addEventListener('wheel', () => { hideNow(true); }, { capture: true, passive: true });
     window.addEventListener('blur', () => { hideNow(true); });
     window.addEventListener('resize', () => { hideNow(true); });

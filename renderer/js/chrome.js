@@ -5,7 +5,6 @@
 (function () {
   const Chrome = {};
   const RECENTS_KEY = 'ideas.recentColors.v1';
-  let opBefore = null;
   let mmDown = false;
 
   function ui() { return Store.doc.ui; }
@@ -60,19 +59,18 @@
     return true;
   }
   function inkFor(hex) { return U.luminance(hex) > 0.55 ? '#1B1B19' : '#FFFFFF'; }
-  function primaryText() {
-    for (const id of Store.sel) {
-      const o = Store.doc.objects[id];
-      if (o && o.type === 'text' && !Store.isLocked(o)) { return o; }
-    }
-    return null;
+  const hasLine = o => ['stroke','shape','connector'].includes(o.type);
+  const hasFill = o => o.type === 'sticky' || (o.type === 'shape' && ['rect','ellipse'].includes(o.shape));
+  const lineRef = o => o.type === 'shape' ? o.stroke || 'pal:1' : o.color || (o.type==='connector' ? T().connector : 'pal:0');
+  const lineWidth = o => (o.width || (o.type==='connector'?2:3)) * (o.type==='stroke' ? Store.brushScale(o.kind) : 1);
+  function targets() {
+    if (!Editor.cur && (Tools.usesDrawingStyle() || ['note','text'].includes(Tools.tool))) return [];
+    return Array.from(Store.sel,id=>Store.doc.objects[id]).filter(o=>o && !Store.isLocked(o));
   }
-  function primaryFill() {
-    for (const id of Store.sel) {
-      const o = Store.doc.objects[id];
-      if (o && (o.type === 'sticky' || (o.type === 'shape' && o.shape !== 'arrow' && o.shape !== 'line')) && !Store.isLocked(o)) { return o; }
-    }
-    return null;
+  function common(list,read,empty) {
+    if(!list.length)return empty;
+    const value=read(list[0]);
+    return list.every(o=>read(o)===value)?value:null;
   }
   function loadRecents() {
     try { const a = JSON.parse(localStorage.getItem(RECENTS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
@@ -92,7 +90,7 @@
     while (wrap.children.length >= 3) { wrap.removeChild(wrap.firstChild); }
     const d = document.createElement('div');
     d.className = 'toast';
-    d.textContent = msg;
+    d.textContent = I18n.t(msg);
     wrap.appendChild(d);
     toastN += 1;
     setTimeout(() => { d.classList.add('out'); setTimeout(() => { if (d.parentNode) { d.parentNode.removeChild(d); } }, 280); }, ms || 2600);
@@ -105,11 +103,12 @@
       if (it.title) { const t = document.createElement('div'); t.className = 'menu-title'; t.textContent = it.title; el.appendChild(t); continue; }
       const d = document.createElement('div');
       d.className = 'menu-item' + (it.danger ? ' danger' : '') + (it.disabled ? ' disabled' : '');
+      d.setAttribute('role', 'menuitem');
       if (it.checked) {
         const ic = document.createElement('span'); ic.className = 'ic'; ic.innerHTML = '<svg viewBox="0 0 14 14" width="13" height="13"><path d="M2.5 7.5 L5.5 10.5 L11.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
         d.appendChild(ic);
       }
-      const lab = document.createElement('span'); lab.textContent = it.label; d.appendChild(lab);
+      const lab = document.createElement('span'); lab.textContent = I18n.t(it.label); d.appendChild(lab);
       if (it.k) { const k = document.createElement('span'); k.className = 'k'; k.textContent = it.k; d.appendChild(k); }
       d.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -129,6 +128,8 @@
   }
 
   function hideMenus() {
+    U.$('#fontSelect').setAttribute('aria-expanded', 'false');
+    U.$('#sizeMenu').setAttribute('aria-expanded', 'false');
     ['#boardMenu', '#contextMenu', '#colorPopover'].forEach((s) => {
       const el = U.$(s);
       if (el) { el.classList.add('hidden'); el.removeAttribute('data-kind'); }
@@ -147,6 +148,12 @@
   };
 
   /* ---------------- layers ---------------- */
+  let layerMarkup;
+  function layerTitle(layer) {
+    if (!I18n.ru() || layer.renamed) return layer.name;
+    const standard = {ink:['Sketch','Эскиз'],notes:['Notes','Заметки'],grid:['Grid','Сетка']}[layer.id];
+    return standard && layer.name === standard[0] ? standard[1] : layer.name;
+  }
   function renderLayers() {
     const list = U.$('#layerList');
     if (!list) { return; }
@@ -156,47 +163,85 @@
     for (const L of d.layers) {
       const isAct = L.id === active;
       const tip = (L.locked ? 'Locked layer — ' : '') + 'Click to make active';
-      html += '<div class="layer-row' + (isAct ? ' active' : '') + (L.visible ? '' : ' hidden-layer') + '" data-id="' + U.escapeHtml(L.id) + '" data-tip="' + U.escapeHtml(L.name) + '" data-desc="' + tip + '" data-tip-pos="left">' +
+      html += '<div class="layer-row' + (isAct ? ' active' : '') + (L.visible ? '' : ' hidden-layer') + '" data-id="' + U.escapeHtml(L.id) + '" data-tip="' + U.escapeHtml(layerTitle(L)) + '" data-desc="' + tip + '" data-tip-pos="left">' +
         '<div class="layer-glyph">' + glyphFor(L.kind) + '</div>' +
-        '<div class="layer-name">' + U.escapeHtml(L.name) + '</div>' +
+        '<div class="layer-name">' + U.escapeHtml(layerTitle(L)) + '</div>' +
         '<button class="layer-btn eye' + (L.visible ? '' : ' off') + '" data-tip="' + (L.visible ? 'Hide layer' : 'Show layer') + '" data-tip-pos="left">' + (L.visible ? IC.eyeOn : IC.eyeOff) + '</button>' +
         '<button class="layer-btn lock' + (L.locked ? ' locked' : '') + '" data-tip="' + (L.locked ? 'Unlock layer' : 'Lock layer') + '" data-tip-pos="left">' + (L.locked ? IC.lockOn : IC.lockOff) + '</button>' +
         '</div>';
     }
-    list.innerHTML = html;
+    // Committing a text edit on pointerdown must keep the clicked layer button alive.
+    if (html !== layerMarkup) {
+      list.innerHTML = html;
+      layerMarkup = html;
+    }
+  }
+
+  function toggleLayer(layer, key) {
+    layer[key] = !layer[key];
+    if (layer.locked || !layer.visible) {
+      for (const id of Store.sel) {
+        if (Store.doc.objects[id]?.layerId === layer.id) { Store.sel.delete(id); }
+      }
+    }
+    Store.scheduleSave();
+    App.refreshSelectionUI();
+    const state = key === 'locked' ? (layer.locked ? 'locked' : 'unlocked') : (layer.visible ? 'shown' : 'hidden');
+    Chrome.toast(layerTitle(layer) + ' layer ' + state, 1500);
+  }
+
+  function renameLayer(row, layer) {
+    if (row.querySelector('input')) { return; }
+    const field = document.createElement('input');
+    field.className = 'layer-rename';
+    field.setAttribute('aria-label', 'Layer name');
+    field.value = layerTitle(layer);
+    field.maxLength = 40;
+    field.spellcheck = false;
+    field.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) { return; }
+      e.preventDefault();
+      if (e.key === 'Escape') { field.value = layerTitle(layer); }
+      field.blur();
+    });
+    field.addEventListener('click', stop);
+    field.addEventListener('contextmenu', stop);
+    field.addEventListener('blur', () => {
+      const name = field.value.trim();
+      field.remove();
+      if (!name || name === layerTitle(layer)) { return; }
+      layer.renamed = true;
+      layer.name = row.dataset.tip = name;
+      row.querySelector('.layer-name').textContent = name;
+      layerMarkup = null;
+      Store.scheduleSave();
+    }, { once: true });
+    row.appendChild(field);
+    field.focus();
+    field.select();
   }
 
   function bindLayerList() {
     const list = U.$('#layerList');
+    list.addEventListener('dblclick', e => {
+      const row = e.target.closest('.layer-row');
+      if (row && e.target.closest('.layer-name')) { renameLayer(row, Store.layer(row.dataset.id)); }
+    });
     list.addEventListener('click', (e) => {
       const row = e.target.closest ? e.target.closest('.layer-row') : null;
       if (!row) { return; }
       const id = row.getAttribute('data-id');
       const L = Store.layer(id);
       if (!L) { return; }
-      if (e.target.closest('.eye')) {
-        L.visible = !L.visible;
-        Store.scheduleSave(); renderLayers(); Render.request();
-        Chrome.toast(L.visible ? L.name + ' layer shown' : L.name + ' layer hidden', 1500);
-        return;
-      }
-      if (e.target.closest('.lock')) {
-        L.locked = !L.locked;
-        Store.itemsUnused = null;
-        if (!L.locked) { /* keep locked objects out of selection */ }
-        const keep = [];
-        Store.sel.forEach((sid) => { const o = Store.doc.objects[sid]; if (o && o.layerId === id && L.locked) { keep.push(sid); } });
-        keep.forEach((sid) => Store.sel.delete(sid));
-        Store.scheduleSave(); renderLayers(); Render.request();
-        if (App.refreshSelectionUI) { App.refreshSelectionUI(); }
-        Chrome.toast(L.locked ? L.name + ' layer locked' : L.name + ' layer unlocked', 1500);
-        return;
-      }
+      if (e.target.closest('.eye')) { toggleLayer(L, 'visible'); return; }
+      if (e.target.closest('.lock')) { toggleLayer(L, 'locked'); return; }
+      if (Store.doc.activeLayer === id && Store.doc.ui.activeLayer === id) { return; }
       Store.doc.ui.activeLayer = id;
       Store.doc.activeLayer = id;
       Store.scheduleSave();
       renderLayers();
-      Chrome.toast('Drawing on ' + L.name, 1200);
+      Chrome.toast('Drawing on ' + layerTitle(L), 1200);
     });
     list.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -206,10 +251,10 @@
       const L = Store.layer(id);
       if (!L) { return; }
       App.showMenu([
-        { label: L.visible ? 'Hide layer' : 'Show layer', action: () => { L.visible = !L.visible; Store.scheduleSave(); renderLayers(); Render.request(); } },
-        { label: L.locked ? 'Unlock layer' : 'Lock layer', action: () => { L.locked = !L.locked; Store.scheduleSave(); renderLayers(); Render.request(); } },
+        { label: L.visible ? 'Hide layer' : 'Show layer', action: () => toggleLayer(L, 'visible') },
+        { label: L.locked ? 'Unlock layer' : 'Lock layer', action: () => toggleLayer(L, 'locked') },
         { sep: true },
-        { label: 'Rename layer…', disabled: true },
+        { label: 'Rename layer…', action: () => renameLayer(row, L) },
         { label: 'Clear layer', danger: true, action: () => clearLayer(id) }
       ], e.clientX, e.clientY);
     });
@@ -252,6 +297,194 @@
     Chrome.toast('Layer cleared — Ctrl+Z to undo', 1800);
   }
 
+  /* ---------------- inspector: text ---------------- */
+  const sizes = [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 120, 144, 180, 200];
+  const textDefaults = {
+    font: 'font', size: 'textSize', align: 'textAlign', color: 'textColorRef',
+    bold: 'textBold', italic: 'textItalic', underline: 'textUnderline', strike: 'textStrike'
+  };
+
+  function textTargets() {
+    // A held T can return to the pen while the new text is still selected.
+    return Array.from(Store.sel,id=>Store.doc.objects[id]).filter(o=>Typography.isText(o)&&!Store.isLocked(o));
+  }
+
+  function textPalette() {
+    if (Editor.cur) { return !Editor.cur.single; }
+    return Tools.tool === 'text' || (Tools.tool === 'select' && Store.sel.size > 0 &&
+      Array.from(Store.sel).every(id => Typography.isText(Store.doc.objects[id])));
+  }
+
+  function currentStyle() {
+    return Typography.read(textTargets(), Editor.range()) || Typography.defaults(ui());
+  }
+
+  function format(key, value) {
+    const targets = textTargets();
+    if (Editor.cur && !Editor.cur.single) {
+      Editor.format(key, value);
+      return;
+    }
+    if (targets.length) {
+      const change = Store.beginChange(targets.map(o => o.id));
+      for (const o of targets) {
+        Typography.apply(o, key, value);
+        Typography.fit(o);
+        Store.reindex(o);
+      }
+      change.commit(key === 'size' ? 'Font size' : 'Format text');
+    } else {
+      const next = typeof value === 'function' ? value(Typography.defaults(ui())[key]) : value;
+      ui()[textDefaults[key]] = key === 'size' ? Typography.size(next) : next;
+    }
+    Store.scheduleSave();
+    Chrome.syncText();
+    Render.request();
+  }
+
+  function stepSize(step) {
+    format('size', n => U.clamp(Math.round(n + step), 8, 200));
+  }
+
+  Chrome.textShortcut = function (e) {
+    const key = e.shiftKey ? { KeyX: 'strike', Comma: -1, Period: 1 }[e.code] :
+      { KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' }[e.code];
+    if (!key) { return false; }
+    e.preventDefault();
+    if (typeof key === 'number') { stepSize(key); }
+    else if (!e.repeat) { format(key, !currentStyle()[key]); }
+    return true;
+  };
+
+  Chrome.syncText = function () {
+    const style = currentStyle();
+    const ref = style.color;
+    const tc = !ref ? -1 : ref === 'text' ? 0 : ref.startsWith('pal:') ? Number(ref.slice(4)) : 5;
+    if (textPalette()) { syncPalette(tc, tc === 5 && Store.resolveColor(ref)); }
+    U.$$('#textColorRow .sw[data-i]').forEach(b => b.classList.toggle('sel', +b.dataset.i === tc));
+    const wheel = U.$('#textColorRow .wheel');
+    wheel.classList.toggle('sel', tc === 5);
+    wheel.style.setProperty('--wheel-hole', tc === 5 ? Store.resolveColor(ref) : T().surface);
+    for (const b of U.$$('#fmtRow button, #alignRow button')) {
+      const key = b.dataset.fmt;
+      const active = key ? style[key] : style.align === b.dataset.align;
+      b.classList.toggle('on', !!active);
+      b.setAttribute('aria-pressed', active == null ? 'mixed' : String(active));
+    }
+    U.$('#fontLabel').textContent = style.font ? fontLabel(style.font) : I18n.t('Mixed');
+    const input = U.$('#fontSize');
+    if (document.activeElement !== input) {
+      input.value = style.size == null ? '' : String(Math.round(style.size));
+      input.placeholder = style.size == null ? '—' : '';
+    }
+    if (style.size == null) { input.removeAttribute('aria-valuenow'); }
+    else { input.setAttribute('aria-valuenow', String(style.size)); }
+    U.$('#sizeDown').disabled = style.size === 8;
+    U.$('#sizeUp').disabled = style.size === 200;
+  };
+
+  function toggleTextMenu(button, key, values) {
+    const ctx = U.$('#contextMenu');
+    const wasOpen = ctx.dataset.kind === key;
+    hideMenus();
+    if (wasOpen) { Editor.refocus(); return; }
+    const current = currentStyle()[key];
+    const rect = button.getBoundingClientRect();
+    const items = values.map(([value, label]) => ({
+      label, checked: current === value,
+      action: () => { format(key, value); Editor.refocus(); }
+    }));
+    ctx.dataset.kind = key;
+    button.setAttribute('aria-expanded', 'true');
+    renderMenu(ctx, items, rect.left, rect.top);
+    const panel = U.$('#inspector').getBoundingClientRect();
+    ctx.style.left = Math.max(8, panel.left - ctx.offsetWidth - 12) + 'px';
+    const bottom = U.$('#pill').getBoundingClientRect().top - 12;
+    ctx.style.top = U.clamp(rect.top + rect.height / 2 - ctx.offsetHeight / 2, 8, bottom - ctx.offsetHeight) + 'px';
+    const controls = Array.from(ctx.children);
+    controls.forEach((item, i) => {
+      item.tabIndex = -1;
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(items[i].checked));
+      if (key === 'font') { item.style.fontFamily = values[i][0]; }
+      item.onkeydown = e => {
+        e.stopPropagation();
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
+        else if (e.key.startsWith('Arrow')) {
+          e.preventDefault();
+          const cols = key === 'size' ? 3 : 1;
+          const step = { ArrowUp: -cols, ArrowDown: cols, ArrowLeft: -1, ArrowRight: 1 }[e.key];
+          controls[(i + step + controls.length) % controls.length].focus();
+        } else if (e.key === 'Escape' || e.key === 'Tab') {
+          e.preventDefault(); hideMenus();
+          if (Editor.cur) { Editor.refocus(); } else { button.focus(); }
+        }
+      };
+    });
+    let selected = Math.max(0, items.findIndex(it => it.checked));
+    if (key === 'size' && current != null) {
+      selected = sizes.reduce((nearest, n, i) => Math.abs(n - current) < Math.abs(sizes[nearest] - current) ? i : nearest, 0);
+    }
+    controls[selected].focus({ preventScroll: true });
+    ctx.scrollTop = 0;
+  }
+
+  function bindTextStyle() {
+    for (const b of U.$$('#fmtRow button, #alignRow button')) {
+      b.setAttribute('aria-label', b.dataset.tip);
+      b.addEventListener('click', () => {
+        if (b.dataset.align) { format('align', b.dataset.align); }
+        else { format(b.dataset.fmt, !currentStyle()[b.dataset.fmt]); }
+        Editor.refocus();
+      });
+    }
+    const input = U.$('#fontSize');
+    function change(step) {
+      if (document.activeElement === input) { input.blur(); }
+      stepSize(step);
+      Editor.refocus();
+    }
+    U.$('#sizeDown').onclick = () => change(-1);
+    U.$('#sizeUp').onclick = () => change(1);
+    const menuButton = U.$('#sizeMenu'), fontButton = U.$('#fontSelect');
+    menuButton.onclick = () => toggleTextMenu(menuButton, 'size', sizes.map(s => [s, String(s)]));
+    fontButton.onclick = () => toggleTextMenu(fontButton, 'font', FONTS);
+    let changed = false;
+    input.addEventListener('mousedown', e => {
+      if (document.activeElement !== input && e.button === 0) {
+        e.preventDefault();
+        input.focus();
+        input.select();
+      }
+    });
+    input.addEventListener('focus', () => { changed = false; input.select(); });
+    input.addEventListener('input', () => { changed = true; });
+    function applySize() {
+      if (!changed) { return; }
+      changed = false;
+      const raw = input.value.trim();
+      if (/^\d+$/.test(raw)) { format('size', U.clamp(+raw, 8, 200)); }
+    }
+    input.addEventListener('change', applySize);
+    input.addEventListener('blur', () => { applySize(); Chrome.syncText(); });
+    input.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        if (e.key === 'Escape') { changed = false; } else { applySize(); }
+        input.blur();
+        Chrome.syncText();
+        Editor.refocus();
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        changed = true;
+        const step = (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
+        input.value = String(U.clamp((Number(input.value) || currentStyle().size || 32) + step, 8, 200));
+        input.select();
+      }
+    });
+  }
+
   /* ---------------- inspector: swatches & style ---------------- */
   let popTarget = null, popAnchor = null;
 
@@ -271,53 +504,49 @@
     el.appendChild(w);
   }
 
-  function onSwatch(kind, i) {
-    const u = ui();
-    const hex = T().palette[i];
-    if (kind === 'fill') {
-      u.fillIdx = i;
-      u.fillRef = 'pal:' + i;
-      u.fillColor = null;
-      const ok = applyToSelected('Change fill', (o) => {
-        if (o.type === 'sticky') { o.fill = hex; o.ink = inkFor(hex); }
-        else if (o.type === 'shape') { o.fill = hex; }
-      });
-      void ok;
-    } else if (kind === 'text') {
-      u.textColorRef = 'pal:' + i;
-      applyToSelected('Change text color', (o) => { if (o.type === 'text') { o.color = 'pal:' + i; } });
+  function setColor(kind,ref) {
+    const hex=Store.resolveColor(ref);
+    if(kind==='text'){
+      format('color',ref); Editor.refocus(); return;
     }
-    Store.scheduleSave();
-    Chrome.sync();
-    Render.request();
+    if(kind==='fill'){
+      if(Tools.tool==='note') ui().noteFill=hex;
+      else if(Tools.tool==='shape') ui().shapeFill=hex;
+      else applyToSelected('Change fill',o=>{
+        if(!hasFill(o))return;
+        if(o.type==='sticky'){
+          if(ref==='none')return;
+          o.ink=inkFor(hex);
+        }
+        o.fill=hex;
+      });
+    }else{
+      const lines=targets().filter(hasLine);
+      if(lines.length){
+        applyToSelected('Change color',o=>{
+          if(hasLine(o))o[o.type==='shape'?'stroke':'color']=ref;
+        });
+      }else{
+        const custom=ref.startsWith('#');
+        Object.assign(Tools.style(),{colorIdx:custom?5:+ref.slice(4),customColor:custom?ref:null});
+      }
+    }
+    Store.scheduleSave();Chrome.sync();Render.request();
+  }
+  function onSwatch(kind,i){ setColor(kind,'pal:'+i); }
+
+  function syncSwatches(row,ref){
+    const hex=ref&&ref!=='none'?Store.resolveColor(ref):null;
+    const index=hex?T().palette.findIndex(c=>c.toUpperCase()===hex.toUpperCase()):-1;
+    row.querySelectorAll('[data-i]').forEach(b=>b.classList.toggle('sel',+b.dataset.i===index));
+    const wheel=row.querySelector('.wheel');
+    wheel.classList.toggle('sel',!!hex&&index<0);
+    wheel.style.setProperty('--wheel-hole',hex||T().surface);
+    row.dataset.hex=hex||'';
+    return hex?(index<0?5:index):-1;
   }
 
-  function applyCustomColor(kind, hex) {
-    const u = ui();
-    if (kind === 'pill') {
-      u.colorIdx = 5; u.customColor = hex;
-      applyToSelected('Change color', (o) => {
-        if (o.type === 'stroke') { o.color = hex; }
-        else if (o.type === 'shape') { o.stroke = hex; }
-        else if (o.type === 'connector') { o.color = hex; }
-        else if (o.type === 'text') { o.color = hex; }
-      });
-    } else if (kind === 'fill') {
-      u.fillIdx = 5; u.fillColor = hex; u.fillRef = hex;
-      applyToSelected('Change fill', (o) => {
-        if (o.type === 'sticky') { o.fill = hex; o.ink = inkFor(hex); }
-        else if (o.type === 'shape') { o.fill = hex; }
-      });
-    } else if (kind === 'text') {
-      u.textColorRef = hex;
-      applyToSelected('Change text color', (o) => { if (o.type === 'text') { o.color = hex; } });
-    }
-    Store.scheduleSave();
-    Chrome.sync();
-    Render.request();
-  }
-
-  /* ---------------- custom color mixer (no native color dialog) ---------------- */
+    /* ---------------- custom color mixer (no native color dialog) ---------------- */
   function hexToHsv(hex) {
     const h = U.normHex(hex);
     const r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255;
@@ -343,11 +572,11 @@
   function openColorPopover(anchor, kind) {
     const pop = U.$('#colorPopover');
     popTarget = kind; popAnchor = anchor;
-    const u = ui();
+    pop.dataset.kind = kind;
     let cur;
-    if (kind === 'pill') { cur = u.customColor || T().custom; }
-    else if (kind === 'fill') { cur = u.fillColor || (u.fillRef && u.fillRef.charAt(0) === '#' ? u.fillRef : null) || T().orange; }
-    else { cur = (u.textColorRef && u.textColorRef.charAt(0) === '#') ? u.textColorRef : (u.customColor || T().orange); }
+    if(kind==='line'||kind==='pill')cur=U.$('#lineRow').dataset.hex || Tools.style().customColor || T().custom;
+    else if(kind==='fill')cur=U.$('#fillRow').dataset.hex || T().orange;
+    else cur=Store.resolveColor(currentStyle().color || 'pal:1');
     if (!U.isHex(cur)) { cur = '#EF9876'; }
     cur = U.normHex(cur);
     const recents = loadRecents();
@@ -360,6 +589,7 @@
       '<input type="text" id="popHex" value="' + cur + '" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Hex color">' +
       '<button class="pop-apply" id="popApply">Apply</button></div>' +
       (recents.length ? '<div class="pop-lbl">Recent</div><div class="pop-swatches" id="popRecents">' + recents.map((c) => '<button class="sw" data-c="' + c + '" style="background:' + c + '" data-tip="' + c + '" data-tip-pos="top"></button>').join('') + '</div>' : '');
+    I18n.region(pop);
     pop.classList.remove('hidden');
     const pr = pop.getBoundingClientRect();
     const r = anchor.getBoundingClientRect();
@@ -427,7 +657,7 @@
     hex.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); applyCustom(); }
-      else if (e.key === 'Escape') { e.preventDefault(); hideMenus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); hideMenus(); Editor.refocus(); }
     });
     U.$('#popApply').addEventListener('click', applyCustom);
     pop.querySelectorAll('#popRecents .sw').forEach((b) => {
@@ -444,42 +674,37 @@
     pushRecent(hex);
     const kind = popTarget;
     hideMenus();
-    if (kind) { applyCustomColor(kind, hex); }
+    if (kind) { setColor(kind, hex); }
+  }
+
+  function applyPillToSelection(label, change) {
+    if (targets().some(hasLine)) { applyToSelected(label, change); }
   }
 
   function pillClick(i) {
-    const u = ui();
+    if (textPalette()) {
+      if (i === 5) { openColorPopover(U.$('#pillColors .wheel-btn'), 'text'); }
+      else { onSwatch('text', i); }
+      return;
+    }
     if (i >= 5) {
-      u.colorIdx = 5;
       const wheel = U.$('#pillColors').querySelector('.wheel-btn');
       openColorPopover(wheel, 'pill');
       Chrome.sync();
       return;
     }
-    u.colorIdx = i;
-    u.customColor = null;
-    const ref = 'pal:' + i;
-    const hex = T().palette[i];
-    applyToSelected('Change color', (o) => {
-      if (o.type === 'stroke') { o.color = ref; }
-      else if (o.type === 'shape') { o.stroke = ref; }
-      else if (o.type === 'connector') { o.color = hex; }
-      else if (o.type === 'text') { o.color = ref; }
-    });
-    Store.scheduleSave();
-    Chrome.sync();
-    Render.request();
+    onSwatch('line',i);
   }
 
   function widthClick(i) {
-    const u = ui();
-    u.widthIdx = i;
-    applyToSelected('Change width', (o) => {
+    const u = Tools.style();
+    if (!targets().some(hasLine)) { delete u.customWidth; u.widthIdx = i; }
+    applyPillToSelection('Change width', (o) => {
       if (o.type === 'stroke') {
         const set = Tools.widthSets[o.kind] || Tools.widthSets.pen;
         o.width = set[U.clamp(i, 0, 2)];
         Store.reindex(o);
-      } else if (o.type === 'shape') {
+      } else if (o.type === 'shape' || o.type === 'connector') {
         o.width = Tools.widthSets.shape[U.clamp(i, 0, 2)];
         Store.reindex(o);
       }
@@ -508,7 +733,7 @@
 
   function retheme() {
     const t = T();
-    U.$$('#fillRow .sw[data-i], #textColorRow .sw[data-i]').forEach((b) => {
+    U.$$('#lineRow .sw[data-i], #fillRow .sw[data-i], #textColorRow .sw[data-i]').forEach((b) => {
       const i = parseInt(b.getAttribute('data-i'), 10);
       b.style.background = t.palette[i];
     });
@@ -519,35 +744,104 @@
     U.$$('.wheel-btn').forEach((b) => {
       b.style.setProperty('--wheel-hole', '#FFFFFF');
     });
-    const u = Store.doc.ui;
-    if (u.colorIdx >= 5) {
-      const wb = U.$('#pillColors').querySelector('.wheel-btn');
-      if (wb) { wb.style.setProperty('--wheel-hole', u.customColor || t.custom); }
-    }
   }
   Chrome.retheme = retheme;
 
   /* ---------------- sync UI with state ---------------- */
+  function syncPalette(index, custom) {
+    U.$$('#pillColors .swatch-btn').forEach(b => b.classList.toggle('sel', +b.dataset.i === index));
+    const wheel = U.$('#pillColors .wheel-btn');
+    wheel.classList.toggle('sel', index === 5);
+    wheel.style.setProperty('--wheel-hole', index === 5 ? (custom || T().custom) : '#FFFFFF');
+  }
+
+  function opacityKey(){
+    return Tools.tool==='note'?'noteOpacity':Tools.tool==='text'?'textOpacity':'opacity';
+  }
+  function showRange(input,output,value,suffix){
+    input.value=String(value??(suffix==='%'?100:4));
+    output.textContent=value==null?I18n.t('Mixed'):U.round(value,1)+suffix;
+    input.setAttribute('aria-valuetext',output.textContent);
+  }
+  function bindStyleRange(id,out,width){
+    const input=U.$(id);
+    let edit;
+    input.addEventListener('pointerdown',stop);
+    input.addEventListener('input',()=>{
+      const v=+input.value;
+      showRange(input,U.$(out),v,width?' px':'%');
+      if(!edit){
+        const list=targets().filter(o=>!width||hasLine(o));
+        if(list.length)edit={list,change:Store.beginChange(list.map(o=>o.id))};
+      }
+      if(!edit) Tools.style()[width?'customWidth':opacityKey()]=v;
+      else for(const o of edit.list){
+        if(!width)o.opacity=v;
+        else {
+          o.width=v/(o.type==='stroke'?Store.brushScale(o.kind):1);
+          Store.reindex(o);
+        }
+      }
+      Render.request();
+    });
+    input.addEventListener('change',()=>{
+      if(edit){edit.change.commit(width?'Change width':'Opacity');edit=null;}
+      Store.scheduleSave();Chrome.sync();
+    });
+  }
+
+  Chrome.syncTool = function () {
+    const u = Tools.style(), t = T();
+    U.$$('#rail .tool').forEach((b) => {
+      const key = b.dataset.tool;
+      const active = key === Tools.tool;
+      if (b.querySelector('.ink')) {
+        const brush = ui().brushes?.[key] || ui();
+        const color = brush.colorIdx >= 5 ? brush.customColor : t.palette[brush.colorIdx];
+        b.style.setProperty('--ink-color', color || t.custom);
+      }
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
+    const asText = textPalette();
+    U.$('#pill').classList.toggle('for-text', asText);
+    const selected=targets(),lines=selected.filter(hasLine),fills=selected.filter(hasFill);
+    const inspector=U.$('#inspector');
+    const mode=[Tools.tool,!!lines.length,!!fills.length,asText].join('/');
+    if(inspector.dataset.mode!==mode){inspector.dataset.mode=mode;inspector.scrollTop=0;}
+    const lineMode=Tools.usesDrawingStyle()||lines.length>0;
+    const shape=Tools.tool==='shape',note=Tools.tool==='note';
+    U.$('#lineStyle').hidden=!lineMode;
+    U.$('#fillStyle').hidden=!shape&&!note&&!fills.length;
+    U.$('#noFill').hidden=!shape&&!fills.some(o=>o.type==='shape');
+    U.$('#textStyle').hidden=!(asText||selected.some(Typography.isText)||(!Store.sel.size&&Tools.tool==='select'));
+    const ref=common(lines,lineRef,u.colorIdx>=5?u.customColor:'pal:'+(u.colorIdx||0));
+    const idx=syncSwatches(U.$('#lineRow'),ref);
+    if(!asText)syncPalette(idx,ref);
+    const fill=common(fills,o=>o.fill||'none',note?ui().noteFill:ui().shapeFill);
+    syncSwatches(U.$('#fillRow'),fill);
+    U.$('#noFill').classList.toggle('active',fill==='none'||(!fill&&!fills.length));
+    const brush=Tools.isBrush()?Tools.tool:'shape';
+    const scale=Store.brushScale(brush);
+    const width=common(lines,o=>U.round(lineWidth(o),3),u.customWidth||Tools.widthSets[brush][u.widthIdx??1]*scale);
+    showRange(U.$('#lineWidth'),U.$('#widthValue'),width,' px');
+    const opacity=common(selected,o=>o.opacity??100,u[opacityKey()]??100);
+    showRange(U.$('#opacityRange'),U.$('#opacityValue'),opacity,'%');
+    Chrome.syncText();
+    U.$$('#pillWidths button').forEach(b=>{
+      const i=+b.dataset.w;
+      const match=lines.length?lines.every(o=>o.width===(Tools.widthSets[o.kind]||Tools.widthSets.shape)[i]):!u.customWidth && i===(u.widthIdx|0);
+      b.classList.toggle('sel',match);
+    });
+  };
+
   Chrome.sync = function () {
     if (!Store.doc) { return; }
     const u = ui(), t = T();
-    // rail active
-    U.$$('#rail .tool').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tool') === Tools.tool));
-    // layers
+    Chrome.syncTool();
     renderLayers();
-    // collapsed
     document.body.classList.toggle('left-collapsed', !!u.leftCollapsed);
     document.body.classList.toggle('right-collapsed', !!u.rightCollapsed);
-    // pill colors
-    const pillSel = U.clamp(u.colorIdx | 0, 0, 5);
-    U.$$('#pillColors .swatch-btn').forEach((b) => b.classList.toggle('sel', parseInt(b.getAttribute('data-i'), 10) === pillSel));
-    const wheel = U.$('#pillColors').querySelector('.wheel-btn');
-    if (wheel) {
-      wheel.classList.toggle('sel', pillSel === 5);
-      wheel.style.setProperty('--wheel-hole', pillSel === 5 ? (u.customColor || t.custom) : '#FFFFFF');
-    }
-    // widths
-    U.$$('#pillWidths button').forEach((b) => b.classList.toggle('sel', parseInt(b.getAttribute('data-w'), 10) === U.clamp(u.widthIdx | 0, 0, 2)));
     // snap
     const st = U.$('#snapToggle');
     st.classList.toggle('on', !!u.snap);
@@ -555,40 +849,6 @@
     // zoom label
     const zl = U.$('#zoomLabel');
     if (zl) { zl.textContent = Chrome.zoomText(); }
-    // fill row
-    const pf = primaryFill();
-    let fillSel = U.clamp(u.fillIdx == null ? 0 : u.fillIdx, 0, 5);
-    if (pf) {
-      const hex = (pf.fill || '').toUpperCase();
-      let found = -1;
-      for (let i = 0; i < 5; i++) { if (t.palette[i].toUpperCase() === hex) { found = i; break; } }
-      fillSel = found >= 0 ? found : (hex === 'NONE' || !hex ? -1 : 5);
-    }
-    U.$$('#fillRow .sw[data-i]').forEach((b) => b.classList.toggle('sel', parseInt(b.getAttribute('data-i'), 10) === fillSel));
-    const fw = U.$('#fillRow .wheel');
-    if (fw) { fw.classList.toggle('sel', fillSel === 5); }
-    // text color row
-    const pt = primaryText();
-    let tcRef = u.textColorRef || 'pal:1';
-    if (pt) { tcRef = pt.color || 'text'; }
-    let tcSel = -1;
-    if (tcRef === 'text' || tcRef === 'pal:0') { tcSel = 0; }
-    else if (tcRef.indexOf('pal:') === 0) { tcSel = parseInt(tcRef.slice(4), 10); }
-    else if (tcRef.charAt(0) === '#') { tcSel = 5; }
-    U.$$('#textColorRow .sw[data-i]').forEach((b) => b.classList.toggle('sel', parseInt(b.getAttribute('data-i'), 10) === tcSel));
-    const tw = U.$('#textColorRow .wheel');
-    if (tw) { tw.classList.toggle('sel', tcSel === 5); }
-    // format buttons
-    const bold = pt ? !!pt.bold : !!u.textBold;
-    const ital = pt ? !!pt.italic : !!u.textItalic;
-    const und = pt ? !!pt.underline : !!u.textUnderline;
-    U.$$('#fmtRow button').forEach((b) => {
-      const f = b.getAttribute('data-fmt');
-      b.classList.toggle('on', f === 'bold' ? bold : (f === 'italic' ? ital : und));
-    });
-    const curFont = pt ? (pt.font || FONTS[0][0]) : (u.font || FONTS[0][0]);
-    const fl = U.$('#fontLabel');
-    if (fl) { fl.textContent = fontLabel(curFont); }
     // collapse handles: always on screen so a hidden panel can be brought back
     const hl = U.$('#handleLeft'), hr = U.$('#handleRight');
     if (hl) {
@@ -609,14 +869,6 @@
       hr.setAttribute('aria-expanded', u.rightCollapsed ? 'false' : 'true');
       if (window.Tooltip) { Tooltip.refresh(hr); }
     }
-    // opacity
-    const or = U.$('#opacityRange');
-    let opv = 100;
-    for (const id of Store.sel) {
-      const o = Store.doc.objects[id];
-      if (o && o.opacity != null) { opv = o.opacity; break; }
-    }
-    if (or && !opBefore) { or.value = String(opv); }
   };
 
   Chrome.zoomText = function () {
@@ -637,19 +889,9 @@
   function newBoard() {
     if (window.Tabs && Tabs.newBoard) {
       const b = Tabs.newBoard();
-      if (b) { Chrome.toast('New board — “' + b.title + '”. Restore demo board brings the demo back', 2600); }
+      if (b) { Chrome.toast('New board — “' + b.title + '”', 1400); }
       return;
     }
-  }
-
-  function restoreDemo() {
-    if (Store.ready) { Store.resetAll(); } else {
-      const seed = Store.buildSeed();
-      Store.adoptDoc(seed.doc);
-    }
-    if (App.onBoardReplaced) { App.onBoardReplaced(); }
-    if (window.Tabs && Tabs.activeId) { Tabs.rename(Tabs.activeId, Store.doc.title || 'Launch'); }
-    Chrome.toast('Demo board restored', 1800);
   }
 
   /* ============================================================
@@ -666,12 +908,14 @@
 
   function closeModal() {
     const m = U.$('#modalLayer');
-    if (!m) { return; }
+    if (!m || m.classList.contains('leaving')) { return; }
     m.classList.add('leaving');
     const done = () => {
+      if (!m.classList.contains('leaving')) return;
       m.classList.add('hidden');
       m.classList.remove('leaving');
       m.innerHTML = '';
+      Render.pruneImages();
       m.setAttribute('aria-hidden', 'true');
       fb = null;
       if (modalKeyHandler) { document.removeEventListener('keydown', modalKeyHandler, true); modalKeyHandler = null; }
@@ -683,8 +927,11 @@
   Chrome.closeModal = closeModal;
 
   function openModal(html) {
+    Chrome._modalKey = null;
     const m = U.$('#modalLayer');
     if (!m) { return null; }
+    hideMenus();
+    Tools.releaseKeys();
     if (modalKeyHandler) { document.removeEventListener('keydown', modalKeyHandler, true); }
     m.innerHTML = '<div class="modal-card">' + html + '</div>';
     m.classList.remove('hidden', 'leaving');
@@ -694,14 +941,84 @@
       else if (Chrome._modalKey) { Chrome._modalKey(e); }
     };
     document.addEventListener('keydown', modalKeyHandler, true);
+    I18n.region(m);
     return m.querySelector('.modal-card');
   }
 
   function modalHead(title, sub) {
-    return '<div class="modal-head"><div><div class="modal-title">' + U.escapeHtml(title) + '</div>' +
-      (sub ? '<div class="modal-sub">' + U.escapeHtml(sub) + '</div>' : '') + '</div>' +
+    return '<div class="modal-head"><div><div class="modal-title">' + U.escapeHtml(I18n.t(title)) + '</div>' +
+      (sub ? '<div class="modal-sub">' + U.escapeHtml(I18n.t(sub)) + '</div>' : '') + '</div>' +
       '<button class="modal-x" id="modalX" aria-label="Close"><svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.4 2.4 L9.6 9.6 M9.6 2.4 L2.4 9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg></button></div>';
   }
+
+  Object.assign(Chrome, { openModal, modalHead, saveViaDialog });
+
+  Chrome.confirmClose = function (title, onConfirm) {
+    const card = openModal(modalHead('Close “' + title + '”?',
+      'This board will stay in your library. You can reopen it at any time.') +
+      '<div class="key-footer"><button class="btn ghost" id="cancelClose">Cancel</button>' +
+      '<button class="btn danger" id="removeBoard">Close tab</button></div>');
+    card.classList.add('close-board');
+    card.querySelector('#modalX').onclick = closeModal;
+    const cancel = card.querySelector('#cancelClose');
+    cancel.onclick = closeModal;
+    cancel.focus();
+    card.querySelector('#removeBoard').onclick = () => { closeModal(); onConfirm(); };
+  };
+
+  Chrome.openShortcuts = function () {
+    const commands = [
+      ['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Y / Ctrl Shift Z'],
+      ['Copy / Cut / Paste', 'Ctrl C / X / V'], ['Duplicate', 'Ctrl D'],
+      ['Select all', 'Ctrl A'], ['Bold / Italic / Underline', 'Ctrl B / I / U'],
+      ['Text size', 'Ctrl Shift , / .'], ['Strikethrough', 'Ctrl Shift X'],
+      ['Group / Ungroup', 'Ctrl G / Ctrl Shift G'],
+      ['Library / Settings', 'Ctrl L / Ctrl ,'], ['Focus mode', 'Tab'],
+      ['Search', 'Ctrl F / K'], ['Pan', 'Hold Space'],
+      ['Fit board / Actual size', 'Shift 1 / Ctrl 0'],
+      ['New / Close board', 'Ctrl T / W'], ['Switch board', 'Ctrl Tab'],
+      ['Open board', 'Ctrl O'], ['Save a copy', 'Ctrl S'], ['Export PNG', 'Ctrl Shift S']
+    ];
+    const buttons = U.$$('#rail .tool');
+    const card = openModal(
+      modalHead('Keyboard shortcuts', 'Hold a key to use a tool temporarily. Click the toolbar to keep it selected.') +
+      '<div class="key-columns"><section><h3>Tools</h3>' +
+      buttons.map((b) => '<div>' + U.escapeHtml(b.dataset.tip) +
+        '<button class="btn small ghost key-bind" aria-label="Change shortcut for ' + U.escapeHtml(b.dataset.tip) + '"></button></div>').join('') +
+      '</section><section><h3>Canvas &amp; boards</h3>' +
+      commands.map(([label, keys]) => '<div>' + label + '<kbd>' + keys + '</kbd></div>').join('') +
+      '</section></div><div class="key-footer"><span role="status"></span>' +
+      '<button class="btn small ghost" id="resetKeys">Reset keys</button></div>');
+    card.querySelector('#modalX').onclick = closeModal;
+    card.querySelector('#modalX').focus();
+    const shortcuts = card.querySelectorAll('.key-bind');
+    const status = card.querySelector('[role=status]');
+    let editing = null;
+    function paint() {
+      shortcuts.forEach((key, index) => {
+        const tool = buttons[index];
+        const active = editing === tool;
+        key.textContent = active ? '…' : tool.dataset.keys;
+        key.classList.toggle('primary', active);
+        key.classList.toggle('ghost', !active);
+      });
+      status.textContent = editing ? (I18n.ru() ? 'Выберите клавишу A–Z для инструмента «'+I18n.t(editing.dataset.tip)+'». Занятые клавиши поменяются местами.' : 'Press A–Z for ' + editing.dataset.tip + '. Assigned keys will swap.') :
+        I18n.t('Click a tool key to change it. Keys use the same positions in every layout.');
+    }
+    shortcuts.forEach((key, index) => {
+      key.onclick = () => { editing = editing === buttons[index] ? null : buttons[index]; paint(); };
+    });
+    card.querySelector('#resetKeys').onclick = () => { editing = null; App.bindTool(); paint(); };
+    Chrome._modalKey = (e) => {
+      if (!editing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !/^Key[A-Z]$/.test(e.code)) { return; }
+      e.preventDefault();
+      if (e.repeat) { return; }
+      App.bindTool(editing.dataset.tool, e.code.slice(3));
+      editing = null;
+      paint();
+    };
+    paint();
+  };
 
   function fmtSize(n) {
     if (!n || n < 0) { return ''; }
@@ -793,7 +1110,7 @@
     nameInp.addEventListener('input', () => { fb.name = nameInp.value; fbSetMsg(''); });
     nameInp.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); fbConfirm(); }
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) { fbConfirm(); } }
     });
     q('#fbUp').addEventListener('click', () => { if (fb && fb.parent) { fbLoad(fb.parent); } });
     q('#fbList').addEventListener('keydown', (e) => {
@@ -802,7 +1119,7 @@
     q('#fbList').addEventListener('contextmenu', (e) => e.preventDefault());
     Chrome._modalKey = (e) => {
       if (e.altKey && e.key === 'ArrowUp' && fb && fb.parent) { e.preventDefault(); fbLoad(fb.parent); }
-      else if ((e.ctrlKey || e.metaKey) && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); try { nameInp.focus(); nameInp.select(); } catch (err) { /* ignore */ } }
+      else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyL') { e.preventDefault(); try { nameInp.focus(); nameInp.select(); } catch (err) { /* ignore */ } }
     };
     if (desktop.fsPlaces) {
       desktop.fsPlaces().then((res) => {
@@ -850,8 +1167,12 @@
   };
 
   function fbSetMsg(text) {
+    if (fb && fb.replacePath) {
+      fb.replacePath = null;
+      U.$('#fbOk').textContent = I18n.t('Save');
+    }
     const m = U.$('#fbMsg');
-    if (m) { m.textContent = text || ''; m.classList.toggle('on', !!text); }
+    if (m) { m.textContent = I18n.t(text || ''); m.classList.toggle('on', !!text); }
   }
 
   function fbLoad(dir) {
@@ -953,11 +1274,20 @@
     let fname = raw;
     if (fb.suffix && fname.toLowerCase().indexOf(fb.suffix.toLowerCase(), fname.length - fb.suffix.length) < 0) { fname += fb.suffix; }
     const target = raw.indexOf('\\') >= 0 || raw.indexOf('/') >= 0 ? raw : joinPath(fb.dir, fname);
+    const dialog = fb;
+    const overwrite = fb.replacePath === target;
     fb.busy = true;
     fbSetMsg('');
     const pick = fb.onPick;
-    desktop.fsWrite({ path: target, data: fb.data, encoding: fb.encoding || 'utf8' }).then((res) => {
+    desktop.fsWrite({ path: target, data: fb.data, encoding: fb.encoding || 'utf8', overwrite }).then((res) => {
+      if (fb !== dialog) { return; }
       fb.busy = false;
+      if (res && res.exists) {
+        fbSetMsg('“' + fname + '” already exists. Replace this file or choose another name.');
+        fb.replacePath = target;
+        U.$('#fbOk').textContent = I18n.t('Replace');
+        return;
+      }
       if (!res || !res.ok) { fbSetMsg('Cannot save: ' + ((res && res.error) || 'error')); return; }
       closeModal();
       if (pick) { pick({ path: res.path || target, name: res.name || fname }); }
@@ -1015,6 +1345,7 @@
     if (!data || typeof data !== 'object' || !data.objects || !data.layers) {
       Chrome.toast('That file is not an Ideas board'); return;
     }
+    if (!Tabs.demo && !Tabs.newBoard()) { return; }
     Store.ready = true;
     if (App.importDoc) { App.importDoc(data); }
     Chrome.toast('Board imported');
@@ -1042,145 +1373,38 @@
     }
   }
   Chrome.importBoardData = importBoardData;
+  Chrome.importBoard = importBoard;
+  Chrome.exportBoard = exportBoard;
 
-  function exportPNG() {
-    const b = Render.contentBounds(true);
-    if (!b) { Chrome.toast('Nothing to export yet'); return; }
-    const pad = 60;
-    const x0 = b.x - pad, y0 = b.y - pad, w = b.w + pad * 2, h = b.h + pad * 2;
-    let k = Math.min(2, 2600 / w, 2600 / h);
-    k = Math.max(0.2, k);
-    const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
-    const c = document.createElement('canvas');
-    c.width = cw; c.height = ch;
-    const g = c.getContext('2d');
-    const t = T();
-    g.fillStyle = t.canvas; g.fillRect(0, 0, cw, ch);
-    g.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
-    const all = Store.sortedObjects(null).filter((o) => Store.layerVisible(o.layerId));
-    for (const o of all) {
-      const bb = Store.bbox(o);
-      if (!bb || !U.rectsIntersect(bb, { x: x0, y: y0, w: w, h: h })) { continue; }
-      Render.paintObject(g, o, t, null);
-    }
-    const dataUrl = c.toDataURL('image/png');
-    const name = safeName(Store.doc.title) + '.png';
-    saveViaDialog({
-      title: 'Export as PNG', sub: 'Choose where to save the image',
-      defaultName: name, exts: ['png'], suffix: '.png', data: dataUrl, encoding: 'base64',
-      fallback: () => downloadFallback(name, dataUrl, false)
-    }).then((res) => {
-      if (res.canceled) { return; }
-      if (res.ok) { Chrome.toast('PNG exported — ' + (res.path || name)); } else { Chrome.toast('Export failed' + (res.error ? ': ' + res.error : '')); }
-    });
-  }
-
-  /* ---------------- version history (in-app git checkpoints) ---------------- */
-  function fmtCommitDate(iso) {
-    try {
-      const d = new Date(iso);
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    } catch (e) { return String(iso || ''); }
-  }
-  function openVersionsDialog() {
-    const desktop = window.desktop;
-    if (!desktop || !desktop.gitInfo) { Chrome.toast('Version history is available in the desktop app'); return; }
-    openModal(
-      modalHead('Version history', 'One-click rollback — every checkpoint is a local git commit') +
-      '<div class="ver-new"><input type="text" id="verMsg" class="ver-input" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Checkpoint note — e.g. before redesigning panels" aria-label="Checkpoint note"><button class="btn primary" id="verAdd">Create checkpoint</button></div>' +
-      '<div class="ver-msg" id="verMsgLine" role="alert"></div>' +
-      '<div class="ver-list" id="verList"><div class="ver-empty">Loading versions…</div></div>' +
-      '<div class="ver-foot"><span id="verBranch"></span><span class="ver-foot-note">Restoring replaces the working files with the chosen version and relaunches Ideas.</span></div>'
-    );
-    const card = U.$('#modalLayer .modal-card');
-    if (!card) { return; }
-    const q = (s) => card.querySelector(s);
-    q('#modalX').addEventListener('click', closeModal);
-    const msgInp = q('#verMsg'), msgLine = q('#verMsgLine'), list = q('#verList');
-
-    function say(text, kind) {
-      msgLine.textContent = text || '';
-      msgLine.className = 'ver-msg' + (text ? ' on' : '') + (kind ? ' ' + kind : '');
-    }
-    function loadList() {
-      desktop.gitInfo().then((info) => {
-        if (!U.$('#verList')) { return; }
-        if (!info || !info.ok) {
-          list.innerHTML = '<div class="ver-empty">' + U.escapeHtml((info && info.error) || 'Git repository is not available') + '</div>';
-          q('#verBranch').textContent = '';
-          return;
-        }
-        q('#verBranch').textContent = 'Branch ' + (info.branch || 'main') + ' · ' + info.commits.length + ' versions' + (info.changes ? ' · ' + info.changes + ' uncommitted change' + (info.changes === 1 ? '' : 's') : '');
-        if (!info.commits.length) {
-          list.innerHTML = '<div class="ver-empty">No checkpoints yet — create the first one above.</div>';
-          return;
-        }
-        list.innerHTML = info.commits.map((c, i) =>
-          '<div class="ver-row" data-hash="' + U.escapeHtml(c.hash) + '">' +
-            '<span class="ver-dot' + (i === 0 ? ' head' : '') + '"></span>' +
-            '<div class="ver-main"><div class="ver-subj">' + U.escapeHtml(c.subject) + '</div>' +
-            '<div class="ver-meta"><code>' + U.escapeHtml(c.short) + '</code>' + (i === 0 ? '<span class="ver-pill">current</span>' : '') + '<span>' + U.escapeHtml(fmtCommitDate(c.date)) + '</span><span>' + U.escapeHtml(c.author || '') + '</span></div></div>' +
-            '<div class="ver-act"><button class="btn small ghost ver-restore" data-tip="Roll back to this version" data-tip-pos="left">Restore</button></div>' +
-          '</div>').join('');
-        list.querySelectorAll('.ver-row').forEach((row) => {
-          const hash = row.getAttribute('data-hash');
-          const act = row.querySelector('.ver-act');
-          act.querySelector('.ver-restore').addEventListener('click', () => {
-            act.innerHTML = '<span class="ver-confirm-lbl">Replace files?</span><button class="btn small danger ver-yes">Restore</button><button class="btn small ghost ver-no">Cancel</button>';
-            act.querySelector('.ver-no').addEventListener('click', () => {
-              act.innerHTML = '<button class="btn small ghost ver-restore" data-tip="Roll back to this version" data-tip-pos="left">Restore</button>';
-              loadList();
-            });
-            act.querySelector('.ver-yes').addEventListener('click', () => {
-              say('Restoring this version…', '');
-              desktop.gitRestore({ hash: hash }).then((res) => {
-                if (res && res.ok) {
-                  if (res.restarting) {
-                    card.classList.add('ver-restart');
-                    list.innerHTML = '<div class="ver-empty">Rolled back — Ideas is relaunching…</div>';
-                  } else { say('Rolled back', 'ok'); loadList(); }
-                } else { say('Restore failed: ' + ((res && res.error) || 'unknown error'), 'bad'); }
-              }).catch((err) => say('Restore failed: ' + String(err && err.message || err), 'bad'));
-            });
-          });
-        });
-      }).catch((err) => {
-        if (U.$('#verList')) { list.innerHTML = '<div class="ver-empty">' + U.escapeHtml(String(err && err.message || err)) + '</div>'; }
-      });
-    }
-    q('#verAdd').addEventListener('click', () => {
-      const message = msgInp.value.trim();
-      if (!message) { say('Write a short note so you can recognise this checkpoint later', 'bad'); msgInp.focus(); return; }
-      q('#verAdd').disabled = true;
-      say('Saving checkpoint…', '');
-      desktop.gitCheckpoint({ message: message }).then((res) => {
-        q('#verAdd').disabled = false;
-        if (res && res.ok) { msgInp.value = ''; say('Checkpoint saved', 'ok'); loadList(); }
-        else if (res && res.noChanges) { say('No file changes since the last checkpoint', 'bad'); }
-        else { say('Checkpoint failed: ' + ((res && res.error) || 'unknown error'), 'bad'); }
-      }).catch((err) => { q('#verAdd').disabled = false; say('Checkpoint failed: ' + String(err && err.message || err), 'bad'); });
-    });
-    msgInp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); q('#verAdd').click(); } });
-    loadList();
-  }
-  Chrome.openVersions = openVersionsDialog;
+  function exportPNG() { return BoardExport.save('png'); }
 
   function boardMenuItems() {
     return [
-      { label: 'Rename board…', action: beginRename },
+      { label:'Project library', k:'Ctrl L', action:()=>Workspace.open('library') },
+      { label:'Settings', k:'Ctrl ,', action:()=>Workspace.open('settings') },
+      { label:'Brush presets', action:()=>Workspace.open('brushes') },
+      { sep:true },
+      { label: 'Undo', k: 'Ctrl Z', disabled: !Store.canUndo(), action: Store.undo },
+      { label: 'Redo', k: 'Ctrl Y', disabled: !Store.canRedo(), action: Store.redo },
+      { sep: true },
+      { label: 'Rename board…', k: 'F2', action: beginRename },
       { label: 'New board', k: 'Ctrl T', action: newBoard },
       { label: 'Duplicate board', action: () => { if (window.Tabs) { Tabs.duplicate(Tabs.activeId); } } },
       { sep: true },
-      { label: 'Restore demo board', action: restoreDemo },
-      { label: 'Import board…', action: importBoard },
-      { label: 'Export board (.json)', action: exportBoard },
-      { label: 'Export as PNG', action: exportPNG },
+      { label: 'Open board…', k: 'Ctrl O', action: importBoard },
+      { label: 'Save a copy (.json)…', k: 'Ctrl S', action: exportBoard },
+      { label: 'Export as PNG…', k: 'Ctrl Shift S', action: exportPNG },
+      { label: 'Export as PDF…', action: ()=>BoardExport.save('pdf') },
+      ...(Store.sel.size ? [{label:'Export selection…',action:()=>Workspace.open('export')}] : []),
       { sep: true },
       { label: 'Toggle grid', checked: !!Store.doc.ui.showGrid, k: "Ctrl '", action: () => { Store.doc.ui.showGrid = !Store.doc.ui.showGrid; Store.scheduleSave(); Render.request(); } },
       { label: 'Zoom to fit', k: 'Shift 1', action: () => Render.zoomToFit(true) },
       { label: 'Reset zoom to 100%', k: 'Ctrl 0', action: () => App.resetZoom() },
       { sep: true },
-      { label: 'Version history…', action: openVersionsDialog }
+      { label: 'Focus mode', k:'Tab', action:Workspace.focus },
+      { label: 'Keyboard shortcuts…', k: 'F1', action: Chrome.openShortcuts },
+      { label:'AI · MCP', action:()=>Workspace.open('ai') },
+      { label: 'Quick tour', action:()=>Workspace.open('tour') },
     ];
   }
 
@@ -1216,95 +1440,29 @@
     });
 
     // inspector
+    const inspector = U.$('#inspector'), handle = U.$('#handleRight');
+    new ResizeObserver(() => {
+      handle.style.top = (inspector.offsetTop + (inspector.offsetHeight - handle.offsetHeight) / 2) + 'px';
+    }).observe(inspector);
+    buildSwatchRow(U.$('#lineRow'), 'line');
     buildSwatchRow(U.$('#fillRow'), 'fill');
+    U.$('#noFill').onclick=()=>setColor('fill','none');
     buildSwatchRow(U.$('#textColorRow'), 'text');
     bindLayerList();
     U.$('#addLayerBtn').addEventListener('click', () => {
       const d = Store.doc;
       const id = U.uid('L');
       const n = d.layers.length + 1;
-      d.layers.push({ id: id, name: 'Layer ' + n, kind: 'layer', visible: true, locked: false });
+      d.layers.push({ id: id, name: (I18n.ru()?'Слой ':'Layer ') + n, kind: 'layer', visible: true, locked: false });
       d.ui.activeLayer = id;
       d.activeLayer = id;
       Store.scheduleSave(); Chrome.sync(); Render.request();
-      Chrome.toast('Layer ' + n + ' added', 1400);
+      Chrome.toast(I18n.ru()?'Добавлен слой '+n:'Layer ' + n + ' added', 1400);
     });
-    U.$$('#fmtRow button').forEach((b) => {
-      b.addEventListener('click', () => {
-        const f = b.getAttribute('data-fmt');
-        const pt = primaryText();
-        const key = f === 'bold' ? 'bold' : (f === 'italic' ? 'italic' : 'underline');
-        const uiKey = f === 'bold' ? 'textBold' : (f === 'italic' ? 'textItalic' : 'textUnderline');
-        const curVal = pt ? !!pt[key] : !!ui()[uiKey];
-        const next = !curVal;
-        if (pt) {
-          applyToSelected('Format text', (o) => {
-            if (o.type === 'text') {
-              o[key] = next;
-              Store.ensureTextDims(o);
-              Store.reindex(o);
-            }
-          });
-        } else {
-          ui()[uiKey] = next;
-        }
-        Store.scheduleSave(); Chrome.sync(); Render.request();
-      });
-    });
-    function applyFont(fam) {
-      const pt = primaryText();
-      if (pt) {
-        applyToSelected('Change font', (o) => {
-          if (o.type === 'text') { o.font = fam; Store.ensureTextDims(o); Store.reindex(o); }
-        });
-      } else {
-        ui().font = fam;
-      }
-      Store.scheduleSave(); Chrome.sync(); Render.request();
-    }
-    function openFontMenu() {
-      const pt = primaryText();
-      const cur = pt ? (pt.font || FONTS[0][0]) : (ui().font || FONTS[0][0]);
-      const btn = U.$('#fontSelect');
-      const r = btn.getBoundingClientRect();
-      const items = FONTS.map((f) => ({ label: f[1], checked: f[0] === cur, action: () => applyFont(f[0]) }));
-      const ctx = U.$('#contextMenu');
-      renderMenu(ctx, items, r.left, r.bottom + 6);
-      ctx.setAttribute('data-kind', 'font');
-      if (r.left + ctx.offsetWidth > window.innerWidth - 8) {
-        ctx.style.left = Math.round(r.right - ctx.offsetWidth) + 'px';
-      }
-    }
-    const fs = U.$('#fontSelect');
-    if (fs) {
-      fs.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
-      fs.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const ctx = U.$('#contextMenu');
-        if (!ctx.classList.contains('hidden') && ctx.getAttribute('data-kind') === 'font') { hideMenus(); return; }
-        hideMenus();
-        openFontMenu();
-      });
-    }
+    bindTextStyle();
 
-    const or = U.$('#opacityRange');
-    or.addEventListener('pointerdown', stop);
-    or.addEventListener('keydown', stop);
-    or.addEventListener('input', () => {
-      const v = parseInt(or.value, 10);
-      const ids = Array.from(Store.sel).filter((id) => {
-        const o = Store.doc.objects[id];
-        return o && !Store.isLocked(o);
-      });
-      if (!ids.length) { ui().opacity = v; return; }
-      if (!opBefore) { opBefore = { change: Store.beginChange(ids) }; }
-      for (const id of ids) { Store.doc.objects[id].opacity = v; }
-      Render.request();
-    });
-    or.addEventListener('change', () => {
-      if (opBefore) { opBefore.change.commit('Opacity'); opBefore = null; }
-      Store.scheduleSave(); Chrome.sync();
-    });
+    bindStyleRange('#lineWidth','#widthValue',true);
+    bindStyleRange('#opacityRange','#opacityValue',false);
 
     // pill
     buildPill();
@@ -1325,6 +1483,7 @@
     U.$('#themeToggle').addEventListener('click', () => {
       const name = Theme.toggle();
       ui().theme = name;
+      Tabs.prefs.theme = name;
       Store.scheduleSave();
       retheme();
       Chrome.sync();
@@ -1355,14 +1514,6 @@
       if (wc) { wc.classList.add('hidden'); }
     }
 
-    // demo-only controls
-    U.$('#shareBtn').addEventListener('click', () => {
-      Chrome.toast('Demo only — sharing and collaboration are not connected in this local build');
-    });
-    U.$('#avatars').addEventListener('click', () => {
-      Chrome.toast('Demo only — A, B and C are placeholder collaborators');
-    });
-
     // board menu
     const bmBtn = U.$('#boardMenuBtn');
     const bm = U.$('#boardMenu');
@@ -1380,7 +1531,7 @@
     window.addEventListener('pointerdown', (e) => {
       const t = e.target;
       if (!t || !t.closest) { return; }
-      if (t.closest('.menu') || t.closest('.popover') || t.closest('#boardMenuBtn')) { return; }
+      if (t.closest('.menu, .popover, #boardMenuBtn, #fontSelect, #sizeMenu')) { return; }
       hideMenus();
     }, true);
     window.addEventListener('resize', hideMenus);

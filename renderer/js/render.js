@@ -177,6 +177,11 @@
     }
     return e.ok ? e.img : null;
   }
+  Render.readyImages = async function (items) {
+    await Promise.all(items.filter(o=>o.type==='image').map(async o=>{
+      if (!getImage(o)) { const e=images.get(o.id); await e.img.decode(); e.ok=true; }
+    }));
+  };
   Render.imageCacheSize = function () { return images.size; };
   Render.pruneImages = function () {
     // keep decoded bitmaps only for images that still exist with the same src
@@ -204,40 +209,6 @@
     c.fillStyle = color;
     if (post) { c.fillText(post, x + wp + wm, y); }
   }
-  function drawWrappedHL(c, text, q, font, color, hlStyle, x, blockTop, blockH, maxW, lineH, dy, h, pad, forceFirst) {
-    c.font = font; c.textBaseline = 'top'; c.textAlign = 'left';
-    const s = String(text == null ? '' : text);
-    const lines = U.wrapLines(c, s, font, maxW);
-    const total = lines.length * lineH - (lineH - (h + 4));
-    let y = blockTop + Math.max(0, (blockH - (lines.length * lineH - 6)) / 2);
-    const ql = q ? q.toLowerCase() : '';
-    let mi = ql ? s.toLowerCase().indexOf(ql) : -1;
-    let mlen = q.length;
-    if (mi < 0 && forceFirst && ql && lines.length && lines[0].text) {
-      // showcase demo notes: let a short keyword stand in for the visible prefix
-      mi = lines[0].start;
-      mlen = Math.min(q.length, lines[0].text.length);
-    }
-    for (let i = 0; i < lines.length; i++) {
-      const ln = lines[i];
-      const ls = ln.start, le = ls + ln.text.length;
-      if (mi >= 0 && mi < le && mi + mlen > ls) {
-        const a = Math.max(mi, ls) - ls, b = Math.min(mi + mlen, le) - ls;
-        const pre = ln.text.slice(0, a), m = ln.text.slice(a, b), post = ln.text.slice(b);
-        const wp = c.measureText(pre).width, wm = c.measureText(m).width;
-        c.fillStyle = hlStyle.hlBg;
-        U.roundRect(c, x + wp - pad, y + dy, wm + pad * 2, h, 4); c.fill();
-        c.fillStyle = color; if (pre) { c.fillText(pre, x, y); }
-        c.fillStyle = hlStyle.hlText; c.fillText(m, x + wp, y);
-        c.fillStyle = color; if (post) { c.fillText(post, x + wp + wm, y); }
-      } else {
-        c.fillStyle = color; c.fillText(ln.text, x, y);
-      }
-      y += lineH;
-      void total;
-    }
-  }
-
   /* ---------------- object painters (world space) ---------------- */
   function paintCard(c, o, T, hq) {
     const x = o.x, y = o.y, w = o.w, h = o.h;
@@ -271,65 +242,52 @@
       c.restore();
     }
     c.fillStyle = o.fill || '#F0A6BC'; U.roundRect(c, x, y, w, h, 6); c.fill();
-    const fs = Math.max(13, Math.min(19, w * 0.1));
-    const font = '600 ' + U.round(fs, 1) + 'px ' + FUI;
-    const lineH = Math.round(fs * 1.44);
-    if (App.editing && App.editing.id === o.id && App.editing.field === 'text') { return; }
-    if (hq) {
-      let forceFirst = false;
-      const ql = String(hq.q || '').toLowerCase();
-      if (ql && o.demoMatch) {
-        const txt = String(o.text || '').toLowerCase();
-        if (txt.indexOf(ql) < 0 && String(o.demoMatch).toLowerCase().indexOf(ql) >= 0) { forceFirst = true; }
-      }
-      drawWrappedHL(c, o.text || '', hq.q, font, o.ink || '#8A3355', Theme.stickyHL, x + 16, y, h, w - 32, lineH, 2, Math.round(fs * 1.15), 3, forceFirst);
-    } else {
-      c.font = font; c.textBaseline = 'top'; c.textAlign = 'left';
-      const lines = U.wrapLines(c, o.text || '', font, w - 32);
-      let yy = y + (h - (lines.length * lineH - 6)) / 2;
-      c.fillStyle = o.ink || '#8A3355';
-      for (let i = 0; i < lines.length; i++) { c.fillText(lines[i].text, x + 16, yy); yy += lineH; }
-    }
+    paintTextObj(c, o, T, hq);
   }
 
   function paintTextObj(c, o, T, hq) {
     if (App.editing && App.editing.id === o.id) { return; }
-    const font = U.fontStr(o);
-    const color = Store.resolveColor(o.color || 'pal:0');
-    const size = o.size || 32;
-    const lineH = Math.round(size * 1.33);
-    const hl = hq ? { hlBg: T.hlBg, hlText: T.hlText } : null;
-    c.font = font; c.textBaseline = 'top'; c.textAlign = 'left';
-    c.globalAlpha = (o.opacity == null ? 100 : o.opacity) / 100;
-    const ul = (x, y, w) => {
-      if (!o.underline) { return; }
-      const c2 = c.fillStyle; c.fillStyle = color;
-      c.fillRect(x, y + size * 1.13, w, Math.max(1.2, size * 0.055));
-      c.fillStyle = c2;
-    };
-    if (o.width) {
-      if (hq) { drawWrappedHL(c, o.text || '', hq.q, font, color, hl, o.x, o.y, o.h, o.width, lineH, size * 0.12, Math.round(size * 1.22), 5); }
-      else {
-        const lines = U.wrapLines(c, o.text || '', font, o.width);
-        c.fillStyle = color;
-        for (let i = 0; i < lines.length; i++) {
-          const ly = o.y + i * lineH;
-          c.fillText(lines[i].text, o.x, ly);
-          if (o.underline) { ul(o.x, ly, c.measureText(lines[i].text).width); }
+    const sticky = o.type === 'sticky', box = Typography.layout(o);
+    const left = o.x + (sticky ? 16 : 0), available = o.w - (sticky ? 32 : 0);
+    const top = o.y + (sticky ? Math.max(0, (o.h - box.height) / 2) : 0);
+    const hl = sticky ? Theme.stickyHL : T;
+    const q = hq && hq.q ? hq.q.toLowerCase() : '';
+    let start = q ? o.text.toLowerCase().indexOf(q) : -1;
+    if (start < 0 && q && o.demoMatch && o.demoMatch.toLowerCase().includes(q)) { start = 0; }
+    const end = start + q.length;
+    c.save();
+    c.textAlign = 'left';
+    c.textBaseline = 'alphabetic';
+    for (const row of box.rows) {
+      const extra = available - row.width;
+      const x0 = left + (o.align === 'center' ? extra / 2 : o.align === 'right' ? extra : 0);
+      const y = top + row.baseline;
+      for (const f of row.fragments) {
+        const x = x0 + f.x, style = f.style;
+        const color = Store.resolveColor(style.color);
+        const text = o.text.slice(f.start, f.end);
+        c.font = f.font;
+        if (start >= 0 && start < f.end && end > f.start) {
+          const a = Math.max(start, f.start) - f.start, b = Math.min(end, f.end) - f.start;
+          const before = c.measureText(text.slice(0, a)).width, after = c.measureText(text.slice(0, b)).width;
+          const pad = Math.min(style.size * .12, 4);
+          c.fillStyle = hl.hlBg;
+          U.roundRect(c, x + before - pad, y - f.ascent, after - before + pad * 2, f.height, pad); c.fill();
+          c.fillStyle = hl.hlText;
+          c.fillText(text.slice(a, b), x + before, y);
+          c.fillStyle = color;
+          c.fillText(text.slice(0, a), x, y);
+          c.fillText(text.slice(b), x + after, y);
+        } else {
+          c.fillStyle = color;
+          c.fillText(text, x, y);
         }
-      }
-    } else {
-      const lines = (o.text || '').split('\n');
-      for (let i = 0; i < lines.length; i++) {
-        const ly = o.y + i * lineH;
-        if (hq) { drawHLText(c, lines[i], hq.q, o.x, ly, font, color, hl, size * 0.12, Math.round(size * 1.22), 5); }
-        else {
-          c.fillStyle = color; c.fillText(lines[i], o.x, ly);
-          if (o.underline) { ul(o.x, ly, c.measureText(lines[i]).width); }
-        }
+        const thickness = Math.max(1, style.size * .055);
+        if (style.underline) { c.fillRect(x, y + style.size * .1, f.width, thickness); }
+        if (style.strike) { c.fillRect(x, y - style.size * .31, f.width, thickness); }
       }
     }
-    c.globalAlpha = 1;
+    c.restore();
   }
 
   function traceStroke(c, pts) {
@@ -377,7 +335,7 @@
       c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
       if (o.shape === 'arrow') {
         const ang = Math.atan2(y2 - y1, x2 - x1);
-        const len = Math.max(10, w * 4.2), sp = 0.46;
+        const len = Math.min(Math.hypot(x2 - x1, y2 - y1) * .8, Math.max(10, w * 4.2)), sp = 0.46;
         c.beginPath();
         c.moveTo(x2 - len * Math.cos(ang - sp), y2 - len * Math.sin(ang - sp));
         c.lineTo(x2, y2);
@@ -426,9 +384,9 @@
   function paintConnector(c, o, T) {
     const e = Render.connectorEnds(o);
     if (!e) { return; }
-    const color = Store.resolveColor(o.color) === o.color && o.color && o.color.charAt(0) === '#' ? o.color : T.connector;
+    const color = o.color ? Store.resolveColor(o.color) : T.connector;
     c.save();
-    c.strokeStyle = color; c.fillStyle = color; c.lineWidth = 2; c.lineCap = 'round';
+    c.strokeStyle = color; c.fillStyle = color; c.lineWidth = o.width || 2; c.lineCap = 'round';
     const ang = Math.atan2(e.by - e.ay, e.bx - e.ax);
     const ex = e.bx - Math.cos(ang) * 1.5, ey = e.by - Math.sin(ang) * 1.5;
     c.beginPath(); c.moveTo(e.ax, e.ay); c.lineTo(ex, ey); c.stroke();
@@ -539,13 +497,41 @@
   }
   Render.drawBadge = drawBadge;
 
+  // At small sizes put the width grip just outside the two corner handles.
+  Render.widthGripX = rect => rect.x + rect.w + (rect.h < 32 ? 16 : 1);
+
+  Render.lineEnds = function (o) {
+    if (o.type === 'shape' && (o.shape === 'arrow' || o.shape === 'line')) {
+      return [Render.toScreen(o.x1, o.y1), Render.toScreen(o.x2, o.y2)];
+    }
+    if (o.type === 'stroke' && o.straight && o.points.length === 2) {
+      return o.points.map(p => Render.toScreen(p[0], p[1]));
+    }
+    return null;
+  };
+
   function drawSelection(c, T) {
     if (!Store.sel.size) { return; }
     if (App.editing) { return; }
     const ids = Array.from(Store.sel);
+    const group = Store.doc.objects[ids[0]]?.group;
+    if (ids.length>1 && group && ids.every(id=>Store.doc.objects[id]?.group===group)) {
+      const r=screenRect(ids.reduce((b,id)=>U.unionRect(b,Store.bbox(Store.doc.objects[id])),null));
+      c.strokeStyle=T.accent;c.lineWidth=1.5;
+      U.roundRect(c,r.x-3,r.y-3,r.w+6,r.h+6,8);c.stroke();
+      return;
+    }
     for (const id of ids) {
       const o = Store.doc.objects[id];
       if (!o) { continue; }
+      const ends = ids.length === 1 && !Store.isLocked(o) && Render.lineEnds(o);
+      if (ends) {
+        c.fillStyle = T.surface; c.strokeStyle = T.accent; c.lineWidth = 2;
+        for (const p of ends) {
+          c.beginPath(); c.arc(p.x, p.y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
+        }
+        return;
+      }
       const b = Store.bbox(o);
       if (!b) { continue; }
       const r = screenRect(b);
@@ -554,18 +540,22 @@
     }
     if (ids.length === 1) {
       const o = Store.doc.objects[ids[0]];
-      if (o && (o.type === 'card' || o.type === 'sticky' || o.type === 'image' || (o.type === 'shape' && (o.shape === 'rect' || o.shape === 'ellipse')))) {
+      if (o && !Store.isLocked(o) && (o.type === 'card' || Typography.isText(o) || o.type === 'image' || (o.type === 'shape' && (o.shape === 'rect' || o.shape === 'ellipse')))) {
         const r = screenRect(Store.bbox(o));
         const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]];
-        for (const p of pts) {
-          c.fillStyle = '#FFFFFF'; c.fillRect(p[0] - 5, p[1] - 5, 10, 10);
-          c.strokeStyle = T.accent; c.lineWidth = 2; c.strokeRect(p[0] - 5, p[1] - 5, 10, 10);
+        c.fillStyle = T.surface; c.strokeStyle = T.accent; c.lineWidth = 1.75;
+        for (const [x, y] of pts) {
+          U.roundRect(c, x - 4, y - 4, 8, 8, 1.8);
+          c.fill(); c.stroke();
         }
-      }
-      if (o && o.type === 'text') {
-        // subtle text-edit hint: small underline bar
-        const r = screenRect(Store.bbox(o));
-        c.fillStyle = T.accent; U.roundRect(c, r.x + r.w / 2 - 14, r.y + r.h + 8, 28, 4, 2); c.fill();
+        if (o.type === 'text') {
+          const x = Render.widthGripX(r), y = r.y + r.h / 2;
+          if (r.h < 32) {
+            c.beginPath(); c.moveTo(r.x + r.w + 1, y); c.lineTo(x - 3, y); c.stroke();
+          }
+          U.roundRect(c, x - 3, y - 7, 6, 14, 3);
+          c.fill(); c.stroke();
+        }
       }
     }
   }
@@ -621,7 +611,7 @@
   function drawHoverHandle(c, T) {
     if (App.search && App.search.active) { return; }
     const id = App.hoverCardId;
-    if (!id || Store.doc.ui.tool !== 'select' || App.dragMode || Store.sel.has(id)) { return; }
+    if (!id || Tools.tool !== 'select' || App.dragMode || Store.sel.has(id)) { return; }
     if (App.editing) { return; }
     const o = Store.doc.objects[id];
     if (!o || o.type !== 'card' || Store.isLocked(o)) { return; }
@@ -735,6 +725,8 @@
       drawSelection(ctx, T);
     }
     drawDraft(ctx, T);
+    window.AI?.drawPreview();
+    if (Editor.cur) { Editor.position(); }
 
     // ---- minimap ----
     drawMinimap();

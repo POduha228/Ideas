@@ -3,3 +3,16 @@ userdata/
 *.log
 .DS_Store
 Thumbs.db
+*.ideas.json
+*.tmp
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+.npmrc
+release/
+dist/
+coverage/

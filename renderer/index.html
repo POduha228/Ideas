@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Ideas — Infinite Canvas</title>
   <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/workspace.css">
 </head>
 <body>
   <canvas id="board"></canvas>
@@ -13,7 +14,7 @@
   <!-- ===================== TOP BAR / TITLE BAR ===================== -->
   <header id="topbar">
     <div class="tb-left">
-      <button class="brand-btn" id="boardMenuBtn" data-tip="Board menu" data-desc="Rename, import, export, versions" data-tip-pos="bottom">
+      <button class="brand-btn" id="boardMenuBtn" data-tip="Board menu" data-desc="Boards, files and keyboard shortcuts" data-tip-pos="bottom">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 30 30" width="28" height="28">
             <rect x="0" y="0" width="30" height="30" rx="9" fill="var(--accent)"></rect>
@@ -43,15 +44,6 @@
 
     <div class="tb-right">
       <div class="tb-actions">
-        <div class="demo-group" id="avatars" data-tip="Collaborators" data-desc="Demo only — A, B and C are placeholders" data-tip-pos="bottom">
-          <div class="avatars">
-            <span class="av" style="--c:#5B7CFA">A</span>
-            <span class="av" style="--c:#E8703A">B</span>
-            <span class="av" style="--c:#2FBF71">C</span>
-          </div>
-          <span class="demo-tag">DEMO</span>
-        </div>
-
         <button id="themeToggle" class="theme-toggle" data-tip="Toggle theme" data-desc="Switch between light and dark" data-tip-pos="bottom" aria-label="Toggle light or dark theme">
           <span class="tt-bg tt-sun-bg">
             <svg viewBox="0 0 20 20" width="18" height="18"><circle cx="10" cy="10" r="3.1" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="10" y1="2.2" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="17.8"/><line x1="2.2" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="17.8" y2="10"/><line x1="4.5" y1="4.5" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="15.5" y2="15.5"/><line x1="15.5" y1="4.5" x2="14.2" y2="5.8"/><line x1="5.8" y1="14.2" x2="4.5" y2="15.5"/></g></svg>
@@ -63,11 +55,6 @@
             <svg class="ic-sun" viewBox="0 0 20 20" width="17" height="17"><circle cx="10" cy="10" r="3.1" fill="currentColor"/><g stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="10" y1="2.2" x2="10" y2="4"/><line x1="10" y1="16" x2="10" y2="17.8"/><line x1="2.2" y1="10" x2="4" y2="10"/><line x1="16" y1="10" x2="17.8" y2="10"/><line x1="4.5" y1="4.5" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="15.5" y2="15.5"/><line x1="15.5" y1="4.5" x2="14.2" y2="5.8"/><line x1="5.8" y1="14.2" x2="4.5" y2="15.5"/></g></svg>
             <svg class="ic-moon" viewBox="0 0 20 20" width="17" height="17"><path d="M12.4 2.4a8 8 0 1 0 5.4 13.1 6.5 6.5 0 0 1-5.4-13.1z" fill="currentColor"/></svg>
           </span>
-        </button>
-
-        <button id="shareBtn" class="share-btn" data-tip="Share board" data-desc="Demo only — collaboration is not connected" data-tip-pos="bottom">
-          <span>Share</span>
-          <span class="demo-tag on-accent">DEMO</span>
         </button>
       </div>
 
@@ -88,32 +75,71 @@
 
   <!-- ===================== LEFT RAIL ===================== -->
   <aside id="rail" class="panel" aria-label="Tools">
-    <button class="tool active" data-tool="select" data-tip="Select" data-desc="Pick, move and resize objects" data-keys="V" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><polygon points="7,3 7,24 13,19 17,27 20,25 16,17 23,16" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></polygon></svg>
+    <button class="tool active" data-tool="select" data-tip="Select" data-desc="Pick, move and resize objects" data-keys="V" data-tip-pos="right" aria-label="Select">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4.4 3.1c-.2-.7.4-1.1 1-.7l15 10.1c.6.4.4 1.1-.3 1.2l-6 .1 3.5 5.7-3.1 1.9-3.6-5.8-3.5 4.6c-.4.5-1 .4-1.1-.3Z" fill="currentColor" stroke-width="1.15"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="pen" data-tip="Pen" data-desc="Draw freehand — hold still to straighten" data-keys="P" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 22.8 L6.8 17.4 L17.6 6.6 A2.5 2.5 0 0 1 21.1 10.1 L10.3 20.9 Z"></path><path d="M15.4 8.8 L19.2 12.6"></path><path d="M6.8 17.4 L10.3 20.9"></path><path d="M5.2 22.8 L8 22.1"></path></g></svg>
+    <button class="tool" data-tool="pen" data-tip="Pen" data-desc="Draw freehand — hold still to straighten" data-keys="P" data-tip-pos="right" aria-label="Pen">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="ink" d="m3.3 20.7 2-6 10.9-11a2.9 2.9 0 0 1 4.1 4.1l-11 10.9Z"/>
+        <path d="m3.3 20.7 2-6 10.9-11a2.9 2.9 0 0 1 4.1 4.1l-11 10.9Z M14.2 5.8l4 4M5.3 14.7l4 4"/>
+        <path d="m3.5 20.5 1-3.1 2.1 2.1Z" fill="currentColor" stroke-width="1"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="marker" data-tip="Marker" data-desc="Draw bold strokes — hold still to straighten" data-keys="M" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22 L10.2 17.8 L17.2 8.6 L20.6 11.2 L15.2 21.2 Z" stroke-width="1.9"></path><path d="M10.2 17.8 L20.6 11.2" stroke-width="3.4"></path></g></svg>
+    <button class="tool" data-tool="marker" data-tip="Marker" data-desc="Draw bold strokes — hold still to straighten" data-keys="M" data-tip-pos="right" aria-label="Marker">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="ink" d="m8 10.4 7.5-7.5a1.6 1.6 0 0 1 2.2 0l3.4 3.4a1.6 1.6 0 0 1 0 2.2L13.6 16Z"/>
+        <path d="m5.1 16.3 1-3.9 9.4-9.5a1.6 1.6 0 0 1 2.2 0l3.4 3.4a1.6 1.6 0 0 1 0 2.2l-9.5 9.4-3.9 1ZM8.1 10.4l5.5 5.5"/>
+        <path d="m5.1 16.3-2.6 3.5v1.7h1.7l3.5-2.6Z" fill="currentColor" stroke-width="1"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="highlighter" data-tip="Highlighter" data-desc="Swipe a soft translucent highlight" data-keys="H" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5,17 13,6 24,14 16,25"></polygon><line x1="10" y1="12" x2="19" y2="21"></line></g></svg>
+    <button class="tool" data-tool="highlighter" data-tip="Highlighter" data-desc="Swipe a soft translucent highlight" data-keys="H" data-tip-pos="right" aria-label="Highlighter">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="ink" d="m8.6 9.1 6-6a1.6 1.6 0 0 1 2.3 0l4 4a1.6 1.6 0 0 1 0 2.3l-6 6Z"/>
+        <path d="m4.7 13 9.9-9.9a1.6 1.6 0 0 1 2.3 0l4 4a1.6 1.6 0 0 1 0 2.3L11 19.3l-1.6-3.1-1.6-1.6Z M8.7 9l6.3 6.3"/>
+        <path d="M6.5 14.3 2 18.8l5.2.1 2-2Z" fill="currentColor" stroke-width="1.2"/>
+        <path d="M3 21.3h17.5" class="swipe"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="text" data-tip="Text" data-desc="Click the board to type, click text to edit" data-keys="T" data-tip-pos="right">
-      <span class="glyph-t">T</span>
+    <button class="tool" data-tool="text" data-tip="Text" data-desc="Drag corners to scale text or the right edge to wrap lines" data-keys="T" data-tip-pos="right" aria-label="Text">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path stroke-width="2.1" d="M4 7.8V4h16v3.8M12 4v16m-4 0h8"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="note" data-tip="Sticky note" data-desc="Click to drop a pastel note" data-keys="N" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="20" height="20" rx="4"></rect><line x1="16" y1="24" x2="24" y2="16"></line><line x1="16" y1="24" x2="24" y2="24"></line></g></svg>
+    <button class="tool" data-tool="note" data-tip="Sticky note" data-desc="Click to drop a pastel note" data-keys="N" data-tip-pos="right" aria-label="Sticky note">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="tint" d="M6.5 3.3h11A3.2 3.2 0 0 1 20.7 6.5v7L13.5 20.7h-7a3.2 3.2 0 0 1-3.2-3.2v-11a3.2 3.2 0 0 1 3.2-3.2Z"/>
+        <path d="M6.5 3.3h11A3.2 3.2 0 0 1 20.7 6.5v7L13.5 20.7h-7a3.2 3.2 0 0 1-3.2-3.2v-11a3.2 3.2 0 0 1 3.2-3.2Zm7 17.4v-4.4a2.8 2.8 0 0 1 2.8-2.8h4.4M7.5 8h8.8m-8.8 3.5h4"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="shape" data-tip="Shapes" data-desc="Drag for a rectangle · Shift ellipse · Alt arrow" data-keys="R" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10.5" cy="11.5" rx="6.5" ry="6.5"></ellipse><rect x="13" y="14" width="12" height="12" rx="1.5"></rect></g></svg>
+    <button class="tool" data-tool="shape" data-tip="Shapes" data-desc="Drag for a rectangle · Shift ellipse · Alt arrow" data-keys="R" data-tip-pos="right" aria-label="Shapes">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle class="tint" cx="8.5" cy="8.5" r="5.8"/>
+        <path d="M14.2 9a5.8 5.8 0 1 0-5.3 5.3"/>
+        <rect x="10.3" y="10.3" width="10.8" height="10.8" rx="2.1" class="tint"/>
+        <rect x="10.3" y="10.3" width="10.8" height="10.8" rx="2.1"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="image" data-tip="Image" data-desc="Place an image from a file, drop or paste" data-keys="I" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="22" height="18" rx="2"></rect><circle cx="17.5" cy="10" r="1.8" fill="currentColor" stroke="none"></circle><polyline points="5,20 12,13 17,18 20,15 23,19"></polyline></g></svg>
+    <button class="tool" data-tool="arrow" data-tip="Arrow" data-desc="Drag from the tail to the tip · Shift locks the angle" data-keys="A" data-tip-pos="right" aria-label="Arrow">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4.5 19.5 20 4M8.8 4H20v11.2" stroke-width="2.2"/>
+        <circle cx="4.5" cy="19.5" r="2" fill="currentColor" stroke="none"/>
+      </svg>
     </button>
-    <button class="tool" data-tool="eraser" data-tip="Eraser" data-desc="Click or drag across objects to remove them" data-keys="E" data-tip-pos="right">
-      <svg viewBox="0 0 28 28" width="28" height="28"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11.2 21.5 L4.8 15.1 A2 2 0 0 1 4.8 12.3 L12.1 5 A2 2 0 0 1 14.9 5 L21.5 11.6 A2 2 0 0 1 21.5 14.4 L14.4 21.5 Z"></path><path d="M9.4 7.7 L16.9 15.2"></path><path d="M11.2 21.5 H22.6"></path></g></svg>
+    <button class="tool" data-tool="image" data-tip="Image" data-desc="Place an image from a file, drop or paste" data-keys="I" data-tip-pos="right" aria-label="Image">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="tint" d="m3 17 4.7-5 5.1 4.6 3.8-3.9 4.6 4.2v2.8H3Z"/>
+        <rect x="2.7" y="4" width="18.6" height="16" rx="3"/>
+        <circle cx="15.9" cy="8.6" r="1.7" stroke="none" fill="currentColor"/>
+        <path d="m2.8 17.2 5-5.3a1.2 1.2 0 0 1 1.8 0l6.9 7.8m-3-3.6 2.5-2.5a1.2 1.2 0 0 1 1.7 0l3.5 3.6"/>
+      </svg>
+    </button>
+    <button class="tool" data-tool="eraser" data-tip="Eraser" data-desc="Click or drag across objects to remove them" data-keys="E" data-tip-pos="right" aria-label="Eraser">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="tint" d="M6.9 8.7 12 3.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-5.1 5.1Z"/>
+        <path d="m8.1 20.3-5-5a2 2 0 0 1 0-2.8L12 3.6a2 2 0 0 1 2.8 0l5.2 5.2a2 2 0 0 1 0 2.8l-8.7 8.7Zm-1.2-11.6 8 8M9 20.3h12"/>
+      </svg>
     </button>
   </aside>
   <button class="handle" id="handleLeft" data-tip="Hide tools" data-keys="[" data-tip-pos="right">
@@ -129,22 +155,47 @@
     <div id="layerList"></div>
     <div class="insp-div"></div>
     <div class="insp-title">Style</div>
-    <div class="insp-lbl">Fill</div>
-    <div class="swatch-row" id="fillRow"></div>
-    <div class="insp-lbl">Text color</div>
-    <div class="swatch-row" id="textColorRow"></div>
-    <div class="fmt-row" id="fmtRow">
-      <button data-fmt="bold" data-tip="Bold" data-desc="Make selected text bold" data-tip-pos="left">B</button>
-      <button data-fmt="italic" data-tip="Italic" data-desc="Slant selected text" data-tip-pos="left" class="ital">I</button>
-      <button data-fmt="underline" data-tip="Underline" data-desc="Underline selected text" data-tip-pos="left"><span class="u">U</span></button>
+    <div id="lineStyle" hidden>
+      <div class="insp-lbl">Line color</div>
+      <div class="swatch-row" id="lineRow"></div>
+      <div class="style-label"><label class="insp-lbl" for="lineWidth">Width</label><output id="widthValue" for="lineWidth"></output></div>
+      <input type="range" id="lineWidth" class="range" min="0.5" max="120" step="0.1" value="4">
     </div>
-    <div class="insp-lbl">Font</div>
-    <button id="fontSelect" class="select" data-tip="Font family" data-desc="Choose the typeface for text" data-tip-pos="left" aria-haspopup="listbox" aria-expanded="false">
-      <span id="fontLabel">Segoe UI</span>
-      <svg viewBox="0 0 12 8" width="11" height="7"><path d="M1 1.5 L6 6.5 L11 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-    </button>
-    <div class="insp-lbl">Opacity</div>
-    <input type="range" id="opacityRange" class="range" min="10" max="100" step="5" value="100" data-tip="Opacity" data-desc="Fade selected objects" data-tip-pos="left">
+    <div id="fillStyle" hidden>
+      <div class="style-label"><div class="insp-lbl">Fill</div><button id="noFill" data-tip="No fill" data-tip-pos="left">No fill</button></div>
+      <div class="swatch-row" id="fillRow"></div>
+    </div>
+    <div id="opacityStyle">
+      <div class="style-label"><label class="insp-lbl" for="opacityRange">Opacity</label><output id="opacityValue" for="opacityRange"></output></div>
+      <input type="range" id="opacityRange" class="range" min="1" max="100" step="1" value="100" data-tip="Opacity" data-desc="Set brush or selection opacity" data-tip-pos="left">
+    </div>
+    <div id="textStyle">
+      <div class="insp-lbl">Text color</div>
+      <div class="swatch-row" id="textColorRow"></div>
+      <div class="insp-lbl">Font</div>
+      <button id="fontSelect" class="select" data-tip="Font family" data-desc="Choose the typeface for text" data-tip-pos="left" aria-haspopup="menu" aria-expanded="false">
+        <span id="fontLabel">Segoe UI</span>
+        <svg viewBox="0 0 12 8" width="11" height="7"><path d="M1 1.5 L6 6.5 L11 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+      </button>
+      <label class="insp-lbl" for="fontSize">Font size</label>
+      <div class="size-control">
+        <button id="sizeDown" aria-label="Decrease font size" data-tip="Smaller text" data-keys="Ctrl Shift ," data-tip-pos="left"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
+        <input id="fontSize" type="text" inputmode="numeric" role="spinbutton" aria-valuemin="8" aria-valuemax="200" maxlength="3" autocomplete="off" data-tip="Font size" data-desc="8–200 px · Enter to apply" data-tip-pos="left">
+        <button id="sizeMenu" aria-label="Choose font size" data-tip="Size presets" data-tip-pos="left" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button>
+        <button id="sizeUp" aria-label="Increase font size" data-tip="Larger text" data-keys="Ctrl Shift ." data-tip-pos="left"><svg viewBox="0 0 16 16"><path d="M3 8h10M8 3v10"/></svg></button>
+      </div>
+      <div class="fmt-row" id="fmtRow">
+        <button data-fmt="bold" data-keys="Ctrl B" data-tip="Bold" data-desc="Make selected text bold" data-tip-pos="left">B</button>
+        <button data-fmt="italic" data-keys="Ctrl I" data-tip="Italic" data-desc="Slant selected text" data-tip-pos="left" class="ital">I</button>
+        <button data-fmt="underline" data-keys="Ctrl U" data-tip="Underline" data-desc="Underline selected text" data-tip-pos="left"><span class="u">U</span></button>
+        <button data-fmt="strike" data-keys="Ctrl Shift X" data-tip="Strikethrough" data-tip-pos="left"><s>S</s></button>
+      </div>
+      <div class="fmt-row" id="alignRow" role="group" aria-label="Text alignment">
+        <button data-align="left" data-tip="Align left" data-tip-pos="left"><svg viewBox="0 0 20 20"><path d="M3 4h14M3 8h9M3 12h14M3 16h9"/></svg></button>
+        <button data-align="center" data-tip="Center" data-tip-pos="left"><svg viewBox="0 0 20 20"><path d="M3 4h14M5.5 8h9M3 12h14M5.5 16h9"/></svg></button>
+        <button data-align="right" data-tip="Align right" data-tip-pos="left"><svg viewBox="0 0 20 20"><path d="M3 4h14M8 8h9M3 12h14M8 16h9"/></svg></button>
+      </div>
+    </div>
   </aside>
   <button class="handle" id="handleRight" data-tip="Hide panels" data-keys="]" data-tip-pos="left">
     <svg viewBox="0 0 8 10" width="8" height="10"><polyline points="2,1 6,5 2,9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></polyline></svg>
@@ -183,16 +234,18 @@
   <!-- ===================== OVERLAYS ===================== -->
   <div id="searchPopup" class="hidden" role="dialog" aria-label="Search results"></div>
   <div id="boardMenu" class="menu hidden"></div>
-  <div id="contextMenu" class="menu hidden"></div>
+  <div id="contextMenu" class="menu hidden" role="menu"></div>
   <div id="colorPopover" class="popover hidden"></div>
   <div id="hint" class="hint hidden"><span class="hint-ring"></span><span id="hintText">Hold to straighten</span></div>
   <div id="tooltip" class="tooltip" role="tooltip" aria-hidden="true"></div>
   <div id="modalLayer" class="modal-layer hidden" aria-hidden="true"></div>
   <div id="editorLayer"></div>
+  <button id="saveWarning" hidden>Autosave failed · Retry</button>
   <div id="toasts"></div>
 
   <script src="js/util.js"></script>
   <script src="js/theme.js"></script>
+  <script src="js/typography.js"></script>
   <script src="js/store.js"></script>
   <script src="js/render.js"></script>
   <script src="js/editor.js"></script>
@@ -201,6 +254,11 @@
   <script src="js/chrome.js"></script>
   <script src="js/tabs.js"></script>
   <script src="js/tooltip.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/placement.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/workspace.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

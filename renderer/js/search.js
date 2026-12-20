@@ -140,7 +140,7 @@
     let h = '';
     for (const d of defs) {
       if (d.key !== 'all' && !d.n) { continue; }
-      h += '<button class="sp-chip' + (Search.filter === d.key ? ' on' : '') + '" data-f="' + d.key + '">' + d.label + ' ' + d.n + '</button>';
+      h += '<button class="sp-chip' + (Search.filter === d.key ? ' on' : '') + '" data-f="' + d.key + '">' + I18n.t(d.label) + ' ' + d.n + '</button>';
     }
     return h;
   }
@@ -156,7 +156,7 @@
       '<div class="sp-try">' + tryChipsHtml() + '</div>' +
       footSimpleHtml() +
       '</div>';
-    el.classList.remove('hidden');
+    I18n.region(el); el.classList.remove('hidden');
   }
 
   function renderEmpty() {
@@ -170,7 +170,7 @@
       '<div class="sp-try">' + tryChipsHtml() + '</div>' +
       footSimpleHtml() +
       '</div>';
-    el.classList.remove('hidden');
+    I18n.region(el); el.classList.remove('hidden');
   }
 
   function renderResults() {
@@ -198,7 +198,7 @@
       '<span class="right">' + Search.total + ' ' + (Search.total === 1 ? 'result' : 'results') + '</span></div></div>';
     el.innerHTML = headerHtml(q, Search.total + ' ' + (Search.total === 1 ? 'result' : 'results')) +
       '<div class="sp-body">' + body + '</div>' + foot;
-    el.classList.remove('hidden');
+    I18n.region(el); el.classList.remove('hidden');
   }
 
   function applyFilter() {
@@ -366,7 +366,7 @@
       else if (e.key === 'ArrowDown') { e.preventDefault(); Search.move(1); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); Search.move(-1); }
       else if (e.key === 'Enter') { e.preventDefault(); if (Search.results.length) { Search.jump(Search.selected); } }
-      else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) { e.preventDefault(); try { inp.select(); } catch (err) { /* ignore */ } }
+      else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.code === 'KeyF')) { e.preventDefault(); try { inp.select(); } catch (err) { /* ignore */ } }
       else if (e.key === 'Tab') {
         e.preventDefault();
         const keys = ['all'].concat(['headings', 'text', 'notes'].filter((k) => Search.counts[k] > 0));

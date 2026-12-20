@@ -16,8 +16,46 @@
   };
   window.App = App;
 
-  const TOOL_BY_KEY = { v: 'select', p: 'pen', m: 'marker', h: 'highlighter', t: 'text', n: 'note', r: 'shape', i: 'image', e: 'eraser' };
-  const TOOLS = ['select', 'pen', 'marker', 'highlighter', 'text', 'note', 'shape', 'image', 'eraser'];
+  const TOOLS = ['select', 'pen', 'marker', 'highlighter', 'text', 'note', 'shape', 'arrow', 'image', 'eraser'];
+  const KEY_STORAGE = 'ideas.toolKeys.v1';
+  const defaults = {};
+  const toolKeys = {};
+
+  function updateKeys(keys) {
+    for (const button of U.$$('#rail .tool')) {
+      const tool = button.dataset.tool;
+      toolKeys[tool] = keys[tool];
+      button.dataset.keys = keys[tool];
+      button.setAttribute('aria-keyshortcuts', keys[tool]);
+    }
+  }
+
+  function loadKeys() {
+    for (const button of U.$$('#rail .tool')) { defaults[button.dataset.tool] = button.dataset.keys; }
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(KEY_STORAGE)); } catch (_) { /* use defaults */ }
+    // Keep existing bindings, including a custom A, when upgrading a nine-tool profile.
+    if (saved && typeof saved === 'object' && !saved.arrow) {
+      saved.arrow = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ').find(k => !Object.values(saved).includes(k));
+    }
+    const valid = saved && TOOLS.every((tool) => /^[A-Z]$/.test(saved[tool])) &&
+      new Set(TOOLS.map((tool) => saved[tool])).size === TOOLS.length;
+    updateKeys(valid ? saved : defaults);
+  }
+
+  App.bindTool = function (tool, letter) {
+    const keys = { ...defaults };
+    if (tool) {
+      Object.assign(keys, toolKeys);
+      const other = TOOLS.find((name) => keys[name] === letter);
+      if (other) { keys[other] = keys[tool]; }
+      keys[tool] = letter;
+    }
+    updateKeys(keys);
+    try { localStorage.setItem(KEY_STORAGE, JSON.stringify(keys)); }
+    catch (_) { Chrome.toast('Shortcuts changed for this session only'); }
+  };
+
   let lastStatus = '';
 
   function ui() { return Store.doc.ui; }
@@ -37,7 +75,7 @@
     const el = U.$('#status');
     if (!el || !Store.doc) { return; }
     const tool = Tools.tool || 'select';
-    const tail = tool === 'select' ? ('snap ' + (Store.doc.ui.snap ? 'on' : 'off')) : tool;
+    const tail = tool === 'select' ? (I18n.ru()?('сетка '+(Store.doc.ui.snap?'вкл':'выкл')):('snap ' + (Store.doc.ui.snap ? 'on' : 'off'))) : I18n.t(tool[0].toUpperCase()+tool.slice(1));
     const s = 'x: ' + App.cursor.x + '  y: ' + App.cursor.y + '   /   ' + Chrome.zoomText() + '   /   ' + tail;
     if (s !== lastStatus) { lastStatus = s; el.textContent = s; }
   };
@@ -78,6 +116,7 @@
     Chrome.sync();
     Render.request();
     App.updateStatus();
+    Store.scheduleSave();
     if (label) { Chrome.toast((dir === 'undo' ? 'Undo: ' : 'Redo: ') + label, 1100); }
   };
 
@@ -90,6 +129,8 @@
   };
 
   App.onBoardReplaced = function () {
+    AI.disconnect();
+    if (Tabs.prefs.theme) ui().theme=Tabs.prefs.theme;
     if (Editor.cur) {
       const ta = Editor.cur.ta;
       Editor.cur = null;
@@ -100,6 +141,7 @@
     if (Search.active) { Search.close(true); }
     Theme.apply(ui().theme === 'dark' ? 'dark' : 'light');
     App.cursor = { x: 0, y: 0 };
+    Tools.applyTool(ui().tool || 'select');
     Chrome.retheme();
     Chrome.sync();
     App.refreshTitle();
@@ -120,43 +162,6 @@
     App.updateStatus();
   };
 
-  /* ---------------- inline editor autosize ---------------- */
-  let _mctx = null;
-  function measCtx() {
-    if (!_mctx) {
-      const c = document.createElement('canvas');
-      c.width = 8; c.height = 8;
-      _mctx = c.getContext('2d');
-    }
-    return _mctx;
-  }
-  App.autosizeEditor = function () {
-    const cur = Editor.cur;
-    if (!cur) { return; }
-    const o = Store.doc.objects[cur.id];
-    if (!o) { return; }
-    const ta = cur.ta;
-    if (o.type !== 'text') { return; }
-    const z = Store.doc.camera.zoom;
-    const size = o.size || 32;
-    const mc = measCtx();
-    mc.save();
-    mc.font = U.fontStr(o);
-    const lines = String(ta.value || '').split('\n');
-    let maxW = 0;
-    for (const ln of lines) {
-      const w = mc.measureText(ln || ' ').width;
-      if (w > maxW) { maxW = w; }
-    }
-    mc.restore();
-    const wpx = Math.ceil(Math.max(maxW, size * 0.9) * z + 22 * z + 10);
-    ta.style.whiteSpace = 'pre';
-    ta.style.width = wpx + 'px';
-    ta.style.height = 'auto';
-    const minH = Math.max(24, Math.round(size * 1.33 * z));
-    ta.style.height = Math.max(minH, ta.scrollHeight + 2) + 'px';
-  };
-
   /* ============================================================
      import (.ideas.json)
      ============================================================ */
@@ -174,7 +179,7 @@
       layers.push({
         id: id, name: name,
         kind: typeof L.kind === 'string' ? L.kind : 'layer',
-        visible: L.visible !== false, locked: !!L.locked
+        visible: L.visible !== false, locked: !!L.locked, ...(L.renamed ? {renamed:true} : {})
       });
     }
     if (!layers.length) {
@@ -205,6 +210,7 @@
       } else if (o.type === 'text') {
         o.size = isFinite(o.size) && o.size > 0 ? U.clamp(o.size, 8, 200) : 32;
         o.text = o.text == null ? '' : String(o.text);
+        o.width = Number.isFinite(o.width) && o.width > 0 ? o.width : null;
         o.w = null; o.h = null;
         Store.ensureTextDims(o);
       } else if (o.type === 'sticky' || o.type === 'card' || o.type === 'image') {
@@ -219,6 +225,7 @@
           const info = Theme.stickyByFill(o.fill);
           if (!o.fill || !U.isHex(o.fill)) { o.fill = info.fill; }
           if (!o.ink || !U.isHex(o.ink)) { o.ink = info.ink; }
+          Typography.fit(o);
         }
       } else if (o.type === 'shape') {
         if (o.shape !== 'rect' && o.shape !== 'ellipse' && o.shape !== 'arrow' && o.shape !== 'line') { o.shape = 'rect'; }
@@ -260,8 +267,6 @@
     Store.adoptDoc(doc);
     if (Store.ready) { Store.saveNow(); }
     App.onBoardReplaced();
-    Tools.applyTool(uiNew.tool);
-    Chrome.sync();
     if (window.Tabs && Tabs.activeId) {
       Tabs.rename(Tabs.activeId, title);
       Tabs.render();
@@ -337,7 +342,7 @@
     const g0 = W(380, 560), g1 = W(1004, 518);
     App.draft = {
       kind: 'stroke', o: o, held: true,
-      p0: [p0.x, p0.y], p1: [p1.x, p1.y], cur: [p1.x, p1.y],
+      p0: [p0.x, p0.y], p1: [p1.x, p1.y],
       g0: [g0.x, g0.y], g1: [g1.x, g1.y]
     };
     App.dragMode = 'stroke';
@@ -345,7 +350,7 @@
     if (hint) {
       hint.classList.remove('hidden', 'progress');
       hint.classList.add('done');
-      U.$('#hintText').textContent = 'Release to straighten';
+      U.$('#hintText').textContent = 'Drag to adjust endpoint';
       hint.style.left = '700px';
       hint.style.top = '414px';
       hint.style.transform = 'none';
@@ -405,7 +410,7 @@
   function isTypingTarget(t) {
     if (!t || !t.tagName) { return false; }
     const tag = t.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+    return (tag === 'INPUT' && t.type !== 'range') || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
   }
 
   function onKeyDown(e) {
@@ -413,12 +418,15 @@
     if (Editor.cur) { return; }
     if (isTypingTarget(e.target)) { return; }
     if (!Store.doc) { return; }
-    const key = e.key;
-    const lower = key.length === 1 ? key.toLowerCase() : key;
+    if (e.isComposing || e.defaultPrevented || e.altKey) { return; }
+    if (e.target.type === 'range' && e.key.startsWith('Arrow')) { return; }
+    const key = e.code === 'BracketLeft' ? '[' : e.code === 'BracketRight' ? ']' : e.key;
+    // Physical positions keep shortcuts consistent across Latin and Cyrillic layouts.
+    const letter = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : '';
+    const lower = letter ? letter.toLowerCase() : key;
     const mod = e.ctrlKey || e.metaKey;
 
-    // window-level shortcuts also work while the search box has focus,
-    // because search.js stops propagation for ordinary typing keys.
+    if (App.dragMode && mod) { e.preventDefault(); return; }
     if (mod && (lower === 'k' || lower === 'f')) {
       e.preventDefault();
       if (!Search.active) { Search.open(); }
@@ -429,6 +437,7 @@
       return;
     }
 
+    if (key === 'Escape' && document.body.classList.contains('focus-mode')) { Workspace.focus();return; }
     if (key === 'Escape') {
       if (App.closePopovers()) { e.preventDefault(); return; }
       if (Search.active) { e.preventDefault(); Search.close(true); return; }
@@ -437,7 +446,24 @@
       return;
     }
 
+    if (Search.active) { return; }
+    if (key === 'F1' && !mod && !App.dragMode) {
+      e.preventDefault();
+      if (!e.repeat) { Chrome.openShortcuts(); }
+      return;
+    }
+    if (!App.dragMode && !Search.active && Workspace.shortcut(e)) return;
     if (mod) {
+      if (e.repeat && ['t', 'w', 's', 'o', 'b', 'i', 'u'].includes(lower)) { e.preventDefault(); return; }
+      if (lower === 's' || lower === 'o') {
+        e.preventDefault();
+        App.closePopovers();
+        if (lower === 'o') { Chrome.importBoard(); }
+        else if (e.shiftKey) { Chrome.exportPNG(); }
+        else { Chrome.exportBoard(); }
+        return;
+      }
+      if (Chrome.textShortcut(e)) { return; }
       if (window.Tabs) {
         if (lower === 't') {
           e.preventDefault();
@@ -462,11 +488,11 @@
       }
       if (lower === 'z') { e.preventDefault(); if (e.shiftKey) { Store.redo(); } else { Store.undo(); } return; }
       if (lower === 'y') { e.preventDefault(); Store.redo(); return; }
-      if (lower === 'c') { if (Search.active) { return; } e.preventDefault(); Tools.copySelection(); return; }
-      if (lower === 'x') { if (Search.active) { return; } e.preventDefault(); Tools.cutSelection(); return; }
+      if (lower === 'c') { e.preventDefault(); Tools.copySelection(); return; }
+      if (lower === 'x') { e.preventDefault(); Tools.cutSelection(); return; }
       if (lower === 'v') { return; /* the paste event does the work */ }
-      if (lower === 'd') { if (Search.active) { return; } e.preventDefault(); Tools.duplicate(); return; }
-      if (lower === 'a') { if (Search.active) { return; } e.preventDefault(); Tools.selectAll(); return; }
+      if (lower === 'd') { e.preventDefault(); Tools.duplicate(); return; }
+      if (lower === 'a') { e.preventDefault(); Tools.selectAll(); return; }
       if (lower === '0') { e.preventDefault(); App.resetZoom(); return; }
       if (lower === '=' || lower === '+') { e.preventDefault(); Render.zoomBy(1.2); return; }
       if (lower === '-') { e.preventDefault(); Render.zoomBy(1 / 1.2); return; }
@@ -481,7 +507,7 @@
       return;
     }
 
-    if (e.altKey) { return; }
+    if (e.repeat && !key.startsWith('Arrow') && key !== 'Backspace' && key !== 'Delete') { return; }
 
     // F2 — rename the active board (tab)
     if (key === 'F2') {
@@ -537,16 +563,15 @@
     }
 
     if (e.shiftKey) { return; }
-    const tool = TOOL_BY_KEY[lower];
+    const tool = TOOLS.find((name) => toolKeys[name] === letter);
     if (tool) {
       e.preventDefault();
-      Tools.setTool(tool);
-      if (tool === 'image') { Chrome.toast('Click the board to place an image — or drop / paste one', 2200); }
+      Tools.holdTool(e.code, tool);
     }
   }
 
   function onPaste(e) {
-    if (Editor.cur || isTypingTarget(e.target) || Search.active) { return; }
+    if (Editor.cur || isTypingTarget(e.target) || Search.active || Chrome.isModalOpen() || App.dragMode) { return; }
     if (!Store.doc) { return; }
     if (Tools.pasteImageFromClipboard(e)) { e.preventDefault(); return; }
     if (Tools.paste()) { e.preventDefault(); }
@@ -555,8 +580,12 @@
   function bindKeys() {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('paste', onPaste);
-    window.addEventListener('beforeunload', () => {
-      if (Store.ready) { try { Store.saveNow(); } catch (e) { /* ignore */ } }
+    window.addEventListener('beforeunload', e => {
+      if (Editor.cur) { Editor.commit(); }
+      if (Store.ready && !Store.saveNow() && !Tabs.allowExit) {
+        e.preventDefault(); e.returnValue = false;
+        Workspace.unsaved();
+      }
     });
   }
 
@@ -571,7 +600,7 @@
     App.scene = sceneParam;
     let post = null;
 
-    let demoMode = false;
+    let demoMode = false, loaded = false, library;
     if (sceneParam && SCENES.indexOf(sceneParam) >= 0) {
       // scene docs never touch localStorage
       Store.ready = false;
@@ -586,9 +615,11 @@
       Store.sel.add('seed_t2');
       Theme.apply('light');
     } else {
-      const loaded = Store.load();
+      library = Tabs.projectIO('load');
+      if (library.data) Store.adoptDoc(Tabs.blankDoc());
+      else loaded = Store.load();
       Theme.apply(Store.doc.ui.theme === 'dark' ? 'dark' : 'light');
-      if (!loaded) { Store.sel.add('seed_t2'); }
+      if (!loaded && !library.data) { Store.adoptDoc(Tabs.blankDoc()); }
       Store.ready = true;
     }
 
@@ -602,12 +633,14 @@
         Tabs.initDemo();
         Tabs.init();
       } else {
-        Store.onPersist = () => { Tabs.persist(); };
-        Tabs.load();
+        Store.onPersist = () => Tabs.persist();
+        Tabs.load(loaded,library);
         Tabs.init();
         Tabs.persist();
       }
     }
+    loadKeys();
+    Workspace.init();
     bindKeys();
 
     App.refreshTitle();

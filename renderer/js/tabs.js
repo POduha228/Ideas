@@ -1,8 +1,4 @@
-/* ============================================================
-   tabs.js — several boards in one window, browser-style tabs in
-   the custom title bar. Boards live in localStorage as a set;
-   the active board is mirrored to the legacy single-doc key.
-   ============================================================ */
+/* Open tabs and closed projects share a single, versioned library. */
 (function () {
   const BOARDS_KEY = 'ideas.boards.v1';
   const MAX_BOARDS = 8;
@@ -12,10 +8,11 @@
     boards: [],
     activeId: null,
     demo: false,
-    _persistWarned: false,
+    closed: [], prefs: {}, saveFailed: false,
     _renaming: null
   };
 
+  const untitled=()=>I18n.ru()?'Без названия':'Untitled';
   function cleanDoc(doc) { return JSON.parse(JSON.stringify(doc)); }
 
   function blankDoc(title) {
@@ -27,13 +24,21 @@
     u.rightCollapsed = !!(Store.doc && Store.doc.ui && Store.doc.ui.rightCollapsed);
     u.snap = true;
     u.showGrid = true;
+    u.textColorRef = 'pal:0';
+    u.brushes = {
+      pen: { colorIdx: 0, widthIdx: 1, opacity: 100 },
+      marker: { colorIdx: 4, widthIdx: 1, opacity: 100 },
+      highlighter: { colorIdx: 2, widthIdx: 1, opacity: 100 }
+    };
     return {
-      version: 1, title: title || 'Untitled',
+      version: 1, title: title || untitled(),
       layers: seed.layers.map((L) => Object.assign({}, L)),
       activeLayer: seed.layers[1] ? seed.layers[1].id : seed.layers[0].id,
       objects: {}, camera: { x: 0, y: 0, zoom: 1 }, ui: u
     };
   }
+
+  Tabs.blankDoc = blankDoc;
 
   function defaultUi(data) {
     const seed = Store.buildSeed().doc;
@@ -59,57 +64,76 @@
     // live object maps avoids a second full deep-copy of (possibly megabyte) boards
     // on every autosave. Stashed boards stay stable because Store.adoptDoc() swaps
     // in a fresh document for the next board.
-    if (Tabs._renaming !== b.id) { b.doc = Store.serialize(); }
+    b.doc = Store.serialize();
+  };
+
+  Tabs.projectIO = function (op,arg) {
+    try {
+      if (window.desktop?.projects) return window.desktop.projects(op,arg);
+      if (op === 'load') return {ok:true,data:JSON.parse(localStorage.getItem('ideas.library.v2') || 'null')};
+      if (op === 'save') { localStorage.setItem('ideas.library.v2',arg); return {ok:true}; }
+    } catch (e) { return {ok:false,error:e.message}; }
+    return {ok:false};
   };
 
   Tabs.persist = function () {
-    if (Tabs.demo) { return; }
+    if (Tabs.demo || !Tabs.activeId) return true;
     Tabs.syncCurrent();
-    try {
-      const out = {
-        v: 1,
-        active: Tabs.activeId,
-        boards: Tabs.boards.map((b) => ({ id: b.id, title: b.title, doc: b.doc }))
-      };
-      localStorage.setItem(BOARDS_KEY, JSON.stringify(out));
-    } catch (e) {
-      if (!Tabs._persistWarned) {
-        Tabs._persistWarned = true;
-        if (window.Chrome && Chrome.toast) { Chrome.toast('Storage is full — this board is kept in memory only', 2600); }
-      }
-    }
+    const snapshot = {v:2, active:Tabs.activeId, boards:Tabs.boards, closed:Tabs.closed, prefs:Tabs.prefs};
+    let result;
+    try { result = Tabs.projectIO('save',JSON.stringify(snapshot)); } catch {}
+    Tabs.saveFailed = !result?.ok;
+    U.$('#saveWarning').hidden = !Tabs.saveFailed;
+    return !Tabs.saveFailed;
   };
 
-  Tabs.load = function () {
+  Tabs.load = function (hasActiveDoc,source) {
     Tabs.demo = false;
-    let saved = null;
-    try { saved = JSON.parse(localStorage.getItem(BOARDS_KEY) || 'null'); } catch (e) { saved = null; }
-    if (saved && saved.v === 1 && Array.isArray(saved.boards) && saved.boards.length) {
-      const seen = new Set();
-      for (const b of saved.boards) {
-        if (!b || typeof b !== 'object' || !b.doc || !b.doc.objects || !b.doc.layers) { continue; }
-        let id = (typeof b.id === 'string' && b.id) ? b.id : U.uid('B');
-        while (seen.has(id)) { id = U.uid('B'); }
-        seen.add(id);
-        Tabs.boards.push({
-          id: id,
-          title: (typeof b.title === 'string' && b.title.trim()) ? b.title.trim().slice(0, 40) : 'Untitled',
-          doc: defaultUi(b.doc)
-        });
+    const saved = source.data;
+    if (saved) {
+      Tabs.boards = saved.boards;
+      Tabs.closed = saved.closed;
+      Tabs.activeId = saved.active;
+      Tabs.prefs = saved.prefs || {};
+      Tabs.recovered = source.recovered;
+    } else {
+      let legacy;
+      try { legacy = JSON.parse(localStorage.getItem(BOARDS_KEY)); } catch {}
+      const rows = Array.isArray(legacy?.boards) ? legacy.boards : [];
+      const now = Date.now();
+      for (const b of rows) {
+        if (!b?.doc?.objects || !b.doc.layers?.length) continue;
+        const id = typeof b.id==='string' && b.id && !Tabs.boards.some(x=>x.id===b.id) ? b.id : U.uid('B');
+        const doc = defaultUi(b.doc);
+        doc.title = b.title || doc.title || untitled();
+        Tabs.boards.push({id,title:doc.title,doc,recent:now});
       }
-      if (Tabs.boards.length) {
-        Tabs.activeId = Tabs.boards.some((b) => b.id === saved.active) ? saved.active : Tabs.boards[0].id;
-        const cur = Tabs.boards.find((b) => b.id === Tabs.activeId);
-        // the active board is loaded fresh from the single-doc key by Store.load()
-        cur.title = Store.doc.title || cur.title;
-        cur.doc = cleanDoc(Store.serialize());
-        Tabs.render();
-        return;
+      if (!Tabs.boards.length) {
+        Tabs.boards.push({id:U.uid('B'),title:Store.doc.title,doc:Store.serialize(),recent:now});
+      }
+      const selected = Tabs.boards.find(b=>b.id===legacy?.active) || Tabs.boards[0];
+      Tabs.activeId = selected.id;
+      // A stale active id must never overwrite another board during migration.
+      if (hasActiveDoc && !Tabs.boards.some(b=>b.doc.title===Store.doc.title &&
+          JSON.stringify(b.doc.objects)===JSON.stringify(Store.doc.objects) &&
+          JSON.stringify(b.doc.layers)===JSON.stringify(Store.doc.layers))) {
+        Tabs.closed.push({id:U.uid('B'),title:Store.doc.title,doc:Store.serialize(),recent:now});
+        Tabs.recovered = true;
       }
     }
-    Tabs.boards = [{ id: U.uid('B'), title: Store.doc.title || 'Untitled', doc: cleanDoc(Store.serialize()) }];
-    Tabs.activeId = Tabs.boards[0].id;
+    const current = Tabs.boards.find(b=>b.id===Tabs.activeId);
+    Store.adoptDoc(cleanDoc(current.doc));
+    App.onBoardReplaced();
     Tabs.render();
+  };
+
+  Tabs.reopen = function (board, copy=false) {
+    if (Tabs.boards.length >= MAX_BOARDS) { Chrome.toast('Close a tab first'); return false; }
+    const restored = copy ? {...cleanDoc(board),id:U.uid('B')} : board;
+    if (!copy) Tabs.closed = Tabs.closed.filter(b=>b.id!==board.id);
+    Tabs.boards.push(restored);
+    Tabs.activate(restored.id);
+    return true;
   };
 
   Tabs.initDemo = function () {
@@ -139,13 +163,12 @@
       Tabs.syncCurrent();
       if (!next.doc) { next.doc = blankDoc(next.title); }
       Store.adoptDoc(cleanDoc(next.doc));
-      // active board in localStorage is mirrored by Store
+      next.recent = Date.now();
       Tabs.activeId = id;
       Store.ready = true;
       if (App.onBoardReplaced) { App.onBoardReplaced(); }
       if (App.importDoc) { /* not used here: doc is already valid */ }
-      if (Store.doc.ui && Store.doc.ui.tool) { Tools.applyTool(Store.doc.ui.tool); }
-      Store.saveNow();   // persists both keys via Store.onPersist -> Tabs.persist
+      Store.saveNow();
     } else {
       Tabs.activeId = id;
       Tabs.render();
@@ -170,12 +193,12 @@
     if (!Tabs.demo) { Tabs.stash(); }
     // unique title
     let n = 1;
-    const used = new Set(Tabs.boards.map((b) => b.title));
-    let title = 'Untitled';
-    if (used.has(title)) { while (used.has('Untitled ' + (++n))) { /* find free */ } title = 'Untitled ' + n; }
+    const used = new Set([...Tabs.boards,...Tabs.closed].map((b) => b.title));
+    let title = untitled();
+    while (used.has(title)) title = untitled() + ' ' + (++n);
     const doc = blankDoc(title);
     if (o.theme) { doc.ui.theme = o.theme; }
-    const board = { id: U.uid('B'), title: title, doc: doc };
+    const board = { id: U.uid('B'), title, doc, recent: Date.now() };
     const at = Tabs.boards.findIndex((b) => b.id === Tabs.activeId);
     Tabs.boards.splice(at >= 0 ? at + 1 : Tabs.boards.length, 0, board);
     if (Tabs.demo) {
@@ -187,7 +210,6 @@
     Store.adoptDoc(cleanDoc(doc));
     Store.ready = true;
     if (App.onBoardReplaced) { App.onBoardReplaced(); }
-    if (Store.doc.ui && Store.doc.ui.tool) { Tools.applyTool(Store.doc.ui.tool); }
     if (Tabs._onNewBoard) { /* noop */ }
     Tabs.render();
     Store.saveNow();
@@ -202,7 +224,7 @@
     if (!Tabs.demo && id === Tabs.activeId) { Tabs.syncCurrent(); }
     const src = Tabs.boards.find((b) => b.id === id);
     if (!src) { return null; }
-    const copy = { id: U.uid('B'), title: (src.title + ' copy').slice(0, 40), doc: src.doc ? cleanDoc(src.doc) : blankDoc(src.title) };
+    const copy = { id: U.uid('B'), title: (src.title + (I18n.ru()?' · копия':' copy')).slice(0, 40), doc: src.doc ? cleanDoc(src.doc) : blankDoc(src.title) };
     copy.doc.title = copy.title;
     const at = Tabs.boards.findIndex((b) => b.id === id);
     Tabs.boards.splice(at + 1, 0, copy);
@@ -212,15 +234,29 @@
   };
 
   Tabs.close = function (id) {
+    const board = Tabs.boards.find((b) => b.id === id);
+    if (!board) { return; }
+    const doc = id === Tabs.activeId ? Store.doc : board.doc;
+    if (!Tabs.demo && doc && Object.keys(doc.objects).length) {
+      Chrome.confirmClose(board.title, () => closeBoard(id));
+    } else { closeBoard(id); }
+  };
+
+  function closeBoard(id) {
     const idx = Tabs.boards.findIndex((b) => b.id === id);
     if (idx < 0) { return; }
     if (!Tabs.demo && id === Tabs.activeId) { Tabs.syncCurrent(); }
     const wasActive = id === Tabs.activeId;
+    const closing = Tabs.boards[idx];
+    if (!Tabs.demo && closing.doc && (Object.keys(closing.doc.objects).length || !['Untitled','Без названия'].includes(closing.title))) {
+      Tabs.closed.unshift({...closing,recent:Date.now()});
+    }
     if (Tabs.boards.length === 1) {
       // never leave the window without a board: recycle the last tab into a fresh one
       const old = Tabs.boards[0];
-      const fresh = blankDoc('Untitled');
-      old.title = 'Untitled'; old.doc = fresh;
+      const fresh = blankDoc();
+      if (!Tabs.demo) { old.id = Tabs.activeId = U.uid('B'); old.recent = Date.now(); }
+      old.title = fresh.title; old.doc = fresh;
       Tabs._renaming = null;
       if (!Tabs.demo) {
         Store.adoptDoc(cleanDoc(fresh));
@@ -243,17 +279,17 @@
     }
     Tabs.render();
     Tabs.persist();
-  };
+  }
 
   Tabs.rename = function (id, title) {
     const b = Tabs.boards.find((x) => x.id === id);
     const v = String(title == null ? '' : title).trim().slice(0, 40);
     if (!b || !v) { return; }
     b.title = v;
+    if (b.doc) b.doc.title = v;
     if (id === Tabs.activeId && Store.doc) {
       Store.doc.title = v;
       if (App.refreshTitle) { App.refreshTitle(); }
-      // keep the legacy single-doc key in sync right away, so a quick reload never resurrects the old name
       if (Store.ready && Store.saveNow) { Store.saveNow(); }
       else if (Store.scheduleSave) { Store.scheduleSave(); }
     }

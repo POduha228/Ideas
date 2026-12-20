@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
-const { execFile } = require('child_process');
+const {vault,atomicWrite} = require('./vault');
 
 const SNAP_OUT = process.env.IDEAS_SNAP || '';
 const SNAP_SCENE = process.env.IDEAS_SCENE || '';
@@ -11,6 +11,9 @@ const SNAP_DELAY = parseInt(process.env.IDEAS_SNAP_DELAY || '2600', 10);
 if (SNAP_OUT) { try { app.disableHardwareAcceleration(); } catch (e) {} }
 
 let win = null;
+const WINDOWS_ID = 'Ideas.InfiniteCanvas';
+const windowIcon = path.join(__dirname, 'renderer', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+if (process.platform === 'win32') { app.setAppUserModelId(WINDOWS_ID); }
 
 function appState() {
   if (!win || win.isDestroyed()) { return { maximized: false, fullscreen: false }; }
@@ -43,14 +46,27 @@ function createWindow() {
     backgroundColor: '#F7F5EF',
     title: 'Ideas — Infinite Canvas',
     autoHideMenuBar: true,
-    icon: path.join(__dirname, 'renderer', 'icon.png'),
+    icon: windowIcon,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      devTools: !app.isPackaged,
       spellcheck: false
     }
   });
+  // The preload bridge is intended only for the bundled board editor.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.webContents.on('will-frame-navigate', event => event.preventDefault());
+  if (process.platform === 'win32' && app.isPackaged) {
+    win.setAppDetails({
+      appId: WINDOWS_ID, appIconPath: windowIcon, appIconIndex: 0,
+      relaunchCommand: '"' + process.execPath + '"', relaunchDisplayName: 'Ideas'
+    });
+  }
+  if (!SNAP_OUT) require('./mcp').bind(ipcMain,win);
   win.setMenuBarVisibility(false);
   win.once('ready-to-show', () => { if (win && !win.isDestroyed()) { win.show(); } });
   ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore'].forEach((ev) => {
@@ -85,7 +101,16 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+const ownInstance = SNAP_OUT || app.requestSingleInstanceLock();
+if (!ownInstance) app.quit();
+app.on('second-instance', () => {
+  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+});
+if (ownInstance) app.whenReady().then(() => {
+  const projects = vault(path.join(app.getPath('userData'), 'Projects'));
+  ipcMain.on('projects', (ev, op, arg) => {
+    ev.returnValue = ev.sender === win?.webContents && !SNAP_OUT ? projects(op,arg) : {ok:false};
+  });
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) { createWindow(); }
@@ -184,7 +209,7 @@ ipcMain.handle('fs:read', async (ev, payload) => {
     const st = await fsp.stat(p);
     if (!st.isFile()) { return { ok: false, error: 'Not a file' }; }
     const mode = (payload && payload.mode) || 'text';
-    const max = mode === 'dataurl' ? 30 * 1024 * 1024 : 60 * 1024 * 1024;
+    const max = mode === 'dataurl' ? 30 * 1024 * 1024 : 256 * 1024 * 1024;
     if (st.size > max) { return { ok: false, error: 'File is too large' }; }
     if (mode === 'dataurl') {
       const ext = path.extname(p).slice(1).toLowerCase();
@@ -211,87 +236,14 @@ ipcMain.handle('fs:write', async (ev, payload) => {
       body = String(payload && payload.data || '');
     }
     await fsp.mkdir(path.dirname(p), { recursive: true });
-    await fsp.writeFile(p, body);
+    atomicWrite(p,body,!!payload.overwrite);
     return { ok: true, path: p, name: path.basename(p) };
   } catch (e) {
+    if (e.code === 'EEXIST') { return { ok: false, exists: true }; }
     return { ok: false, error: String(e && e.message || e) };
   }
 });
 
 ipcMain.handle('fs:exists', async (ev, p) => {
   try { await fsp.access(safePath(p)); return true; } catch (e) { return false; }
-});
-
-/* ============================================================
-   In-app version control (git) — checkpoints and one-click restore
-   ============================================================ */
-function runGit(args, extraEnv) {
-  return new Promise((resolve) => {
-    execFile('git', args, {
-      cwd: __dirname,
-      windowsHide: true,
-      maxBuffer: 4 * 1024 * 1024,
-      env: Object.assign({}, process.env, extraEnv || {})
-    }, (err, stdout, stderr) => {
-      resolve({
-        code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),
-        ok: !err,
-        out: String(stdout || ''),
-        err: String(stderr || ''),
-        error: err ? String(stderr || err.message || err) : ''
-      });
-    });
-  });
-}
-
-ipcMain.handle('git:info', async () => {
-  const inside = await runGit(['rev-parse', '--is-inside-work-tree']);
-  if (!inside.ok || inside.out.trim() !== 'true') {
-    return { ok: false, error: 'Git repository is not available', commits: [], changes: 0 };
-  }
-  const branch = await runGit(['rev-parse', '--abbrev-ref', 'HEAD']);
-  const log = await runGit(['log', '-n', '40', '--pretty=format:%H%x1f%h%x1f%s%x1f%cI%x1f%an']);
-  const commits = [];
-  if (log.ok && log.out.trim()) {
-    for (const line of log.out.split(/\r?\n/)) {
-      const parts = line.split('\x1f');
-      if (parts.length >= 5) {
-        commits.push({ hash: parts[0], short: parts[1], subject: parts[2], date: parts[3], author: parts[4] });
-      }
-    }
-  }
-  const status = await runGit(['status', '--porcelain']);
-  const changes = status.ok ? status.out.split(/\r?\n/).filter((l) => l.trim().length).length : 0;
-  return { ok: true, branch: branch.ok ? branch.out.trim() : '', commits: commits, changes: changes };
-});
-
-ipcMain.handle('git:checkpoint', async (ev, payload) => {
-  const message = String(payload && payload.message || '').trim().slice(0, 140);
-  if (!message) { return { ok: false, error: 'Checkpoint message is empty' }; }
-  const add = await runGit(['add', '-A']);
-  if (!add.ok) { return { ok: false, error: add.error || 'git add failed' }; }
-  const diff = await runGit(['diff', '--cached', '--quiet']);
-  if (diff.code === 0) { return { ok: false, noChanges: true }; }
-  const commit = await runGit([
-    '-c', 'user.name=Ideas Dev', '-c', 'user.email=dev@ideas.local',
-    'commit', '-m', message
-  ]);
-  if (!commit.ok) { return { ok: false, error: commit.error || 'git commit failed' }; }
-  return { ok: true, output: commit.out };
-});
-
-ipcMain.handle('git:restore', async (ev, payload) => {
-  const hash = String(payload && payload.hash || '').trim();
-  if (!/^[0-9a-fA-F]{7,40}$/.test(hash)) { return { ok: false, error: 'Invalid version id' }; }
-  const verify = await runGit(['cat-file', '-e', hash + '^{commit}']);
-  if (!verify.ok) { return { ok: false, error: 'Version not found' }; }
-  const reset = await runGit(['reset', '--hard', hash]);
-  if (!reset.ok) { return { ok: false, error: reset.error || 'git reset failed' }; }
-  if (!SNAP_OUT) {
-    setTimeout(() => {
-      try { app.relaunch(); } catch (e) { /* ignore */ }
-      app.exit(0);
-    }, 500);
-  }
-  return { ok: true, restarting: !SNAP_OUT };
 });

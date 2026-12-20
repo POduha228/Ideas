@@ -34,6 +34,11 @@
   function entryBytes(e) {
     let n = 0;
     for (const en of (e.entries || [])) {
+      for (const snapshot of [en.before, en.after]) {
+        if (Typography.isText(snapshot)) {
+          n += (snapshot.text || '').length * 2 + (snapshot.runs || []).length * 160;
+        }
+      }
       if (en.before !== undefined) { n += 220 + (en.before.type === 'image' ? 400 : 0); }
       if (en.after !== undefined) { n += 220 + (en.after.type === 'image' ? 400 : 0); }
     }
@@ -43,38 +48,10 @@
   function W(dx, dy) { return { x: dx - 800, y: dy - 500 }; }
 
   /* ---------------- bounding boxes ---------------- */
-  let mctx = null;
-  function measCtx() {
-    if (!mctx) {
-      const c = document.createElement('canvas');
-      c.width = 8; c.height = 8;
-      mctx = c.getContext('2d');
-    }
-    return mctx;
-  }
-  Store.ensureTextDims = function (o) {
-    const ctx = measCtx();
-    const font = U.fontStr(o);
-    ctx.save(); ctx.font = font;
-    const lines = o.width ? U.wrapLines(ctx, o.text || '', font, o.width) : String(o.text || '').split('\n');
-    let w = 0;
-    for (const ln of lines) {
-      const t = typeof ln === 'string' ? ln : ln.text;
-      const lw = ctx.measureText(t).width;
-      if (lw > w) { w = lw; }
-    }
-    ctx.restore();
-    const lh = Math.round((o.size || 32) * 1.33);
-    o.w = o.width || Math.max(20, Math.ceil(w) + 4);
-    o.h = Math.max(lh, lines.length * lh);
-    return { w: o.w, h: o.h, lines: lines, lineH: lh };
-  };
+  Store.ensureTextDims = Typography.fit;
 
-  Store.strokePad = function (o) {
-    const w = (o.width || 3);
-    if (o.kind === 'highlighter') { return w * 6 / 2; }
-    return w / 2;
-  };
+  Store.brushScale = kind => kind === 'highlighter' ? 6 : kind === 'marker' ? 1.25 : 1;
+  Store.strokePad = o => (o.width || 3) * Store.brushScale(o.kind) / 2;
 
   function computeBBox(o) {
     switch (o.type) {
@@ -101,7 +78,7 @@
       }
       case 'shape': {
         if (o.shape === 'arrow' || o.shape === 'line') {
-          const pad = (o.width || 3) / 2 + (o.shape === 'arrow' ? 12 : 2);
+          const pad = (o.width || 3) / 2 + (o.shape === 'arrow' ? Math.max(12,(o.width || 3)*1.87) : 2);
           const x1 = Math.min(o.x1, o.x2) - pad, y1 = Math.min(o.y1, o.y2) - pad;
           const x2 = Math.max(o.x1, o.x2) + pad, y2 = Math.max(o.y1, o.y2) + pad;
           return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
@@ -368,16 +345,7 @@
   };
   Store.saveNow = function () {
     clearTimeout(saveTimer); saveTimer = null;
-    try { localStorage.setItem(LS_KEY, JSON.stringify(Store.serialize())); }
-    catch (e) {
-      // quota exceeded: keep working in memory, but tell the user once that the
-      // board is no longer being autosaved (export as a file to keep it).
-      if (!Store._saveWarned) {
-        Store._saveWarned = true;
-        try { if (window.Chrome && Chrome.toast) { Chrome.toast('Local storage is full — export this board as a file to keep it safe', 3200); } } catch (err) { /* ignore */ }
-      }
-    }
-    if (Store.onPersist) { try { Store.onPersist(); } catch (e) { /* ignore */ } }
+    return Store.ready && Store.onPersist ? Store.onPersist() : true;
   };
 
   /* ---------------- seed board (mirrors unified-01 mockup) ---------------- */
@@ -432,7 +400,7 @@
       ui: {
         theme: 'light', tool: 'select', colorIdx: 1, customColor: null, widthIdx: 1,
         snap: true, leftCollapsed: false, rightCollapsed: false, showGrid: true,
-        font: "'Segoe UI', sans-serif", textColorRef: 'pal:1', textBold: false,
+        font: "'Segoe UI', sans-serif", textSize: 32, textColorRef: 'pal:1', textBold: false,
         textItalic: false, textUnderline: false
       }
     };
